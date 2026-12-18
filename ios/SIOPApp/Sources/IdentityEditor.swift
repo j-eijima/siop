@@ -8,12 +8,14 @@ import SwiftUI
 /// different identity.
 struct IdentityEditor: View {
     enum Mode: Identifiable {
-        case create(clientID: String)
+        /// For the RP and algorithm of the request being answered: an
+        /// identity made for it has to be able to answer it.
+        case create(clientID: String, algorithm: SigningAlgorithm)
         case inspect(SIOPIdentity)
 
         var id: String {
             switch self {
-            case let .create(clientID): return "create:\(clientID)"
+            case let .create(clientID, algorithm): return "create:\(algorithm.rawValue):\(clientID)"
             case let .inspect(identity): return identity.id
             }
         }
@@ -37,8 +39,15 @@ struct IdentityEditor: View {
 
     private var clientID: String {
         switch mode {
-        case let .create(clientID): return clientID
+        case let .create(clientID, _): return clientID
         case let .inspect(identity): return identity.clientID
+        }
+    }
+
+    private var algorithm: SigningAlgorithm {
+        switch mode {
+        case let .create(_, algorithm): return algorithm
+        case let .inspect(identity): return identity.algorithm
         }
     }
 
@@ -70,7 +79,12 @@ struct IdentityEditor: View {
                     } header: {
                         Text("Created for this RP")
                     } footer: {
-                        Text("Creates an RSA key for this RP and derives the sub from its public key.")
+                        switch algorithm {
+                        case .rs256:
+                            Text("Creates an RSA key that signs RS256 for this RP, and derives the sub from its public key.")
+                        case .es256:
+                            Text("Creates a P-256 key that signs ES256 for this RP, in the Secure Enclave when the device has one, and derives the sub from its public key.")
+                        }
                     }
                 }
             }
@@ -134,14 +148,26 @@ struct IdentityEditor: View {
                 .textSelection(.enabled)
         }
 
-        if let jwk {
-            Section {
+        // The algorithm sits with the key it belongs to: it is fixed by the
+        // key's type, and is what sub_jwk's kty is read against.
+        Section {
+            LabeledContent {
+                Text(verbatim: identity.algorithm.rawValue)
+                    .font(.footnote.monospaced())
+            } label: {
+                Text(verbatim: "alg")
+                    .font(.footnote.monospaced())
+            }
+            .accessibilityIdentifier("identity-algorithm")
+            if let jwk {
                 DisclosureGroup("Public key sub_jwk and the JSON it is derived from") {
                     Text(verbatim: Self.explanation(of: jwk))
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
                 }
             }
+        } footer: {
+            Text("Fixed when the key was made. This identity answers only requests for this algorithm.")
         }
 
         Section {
@@ -164,19 +190,18 @@ struct IdentityEditor: View {
         if let identity = inspected {
             session.relabel(identity, label: trimmedLabel, note: note)
             dismiss()
-        } else if let created = session.createIdentity(for: clientID, label: trimmedLabel, note: note) {
+        } else if let created = session.createIdentity(for: clientID, algorithm: algorithm, label: trimmedLabel, note: note) {
             onCreate(created)
             dismiss()
         }
     }
 
-    private static func explanation(of jwk: RSAPublicJWK) -> String {
-        """
+    private static func explanation(of jwk: PublicJWK) -> String {
+        let members = jwk.displayMembers.map { "  \"\($0.name)\": \"\($0.value)\"" }.joined(separator: ",\n")
+        return """
         sub_jwk
         {
-          "kty": "\(jwk.kty)",
-          "e": "\(jwk.e)",
-          "n": "\(jwk.n)"
+        \(members)
         }
 
         \(String(localized: "JSON the thumbprint is taken over"))

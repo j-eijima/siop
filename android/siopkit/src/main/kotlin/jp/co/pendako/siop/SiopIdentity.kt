@@ -26,7 +26,17 @@ data class SiopIdentity(
     val lastUsedAtEpochMillis: Long? = null,
     /** Where the private key lives. Not the subject, which comes from the key itself. */
     val keyAlias: String,
+    /**
+     * What its key signs with, fixed when the key was made. It answers only
+     * requests that ask for this algorithm (docs/decisions/0017). Records
+     * written before there was a choice have none, and are RS256.
+     */
+    val algorithm: SigningAlgorithm = SigningAlgorithm.RS256,
 ) {
+    /** Whether this identity can answer [request]: its RP's, asking for its algorithm. */
+    fun canAnswer(request: AuthorizationRequest): Boolean =
+        clientId == request.clientId && algorithm == request.signingAlgorithm
+
     companion object {
         /**
          * The order an RP's identities are offered in. The one used most
@@ -56,7 +66,8 @@ interface SiopIdentityRecords {
 /** Where private keys are kept, by alias. */
 interface SiopIdentityKeys {
     fun key(alias: String): SiopKeyProvider?
-    fun createKey(alias: String): SiopKeyProvider
+    /** Makes a key that signs [algorithm]: RSA-2048 for RS256, P-256 for ES256. */
+    fun createKey(alias: String, algorithm: SigningAlgorithm): SiopKeyProvider
     fun removeKey(alias: String)
 }
 
@@ -90,15 +101,21 @@ class SiopIdentityStore(
     }
 
     /**
-     * Generates a key for [clientId].
+     * Generates a key for [clientId] that signs [algorithm] — the algorithm
+     * of the request it is made to answer, since it can answer no other.
      *
-     * That costs an RSA generation and a permanent keystore entry, and
+     * That costs a key generation and a permanent keystore entry, and
      * `client_id` is chosen by whoever sent the request. Call it only on the
      * user's explicit request — never because a request arrived.
      */
-    fun createIdentity(clientId: String, label: String = "", note: String = ""): SiopIdentity {
+    fun createIdentity(
+        clientId: String,
+        algorithm: SigningAlgorithm,
+        label: String = "",
+        note: String = "",
+    ): SiopIdentity {
         val alias = "$aliasPrefix.${UUID.randomUUID()}"
-        keys.createKey(alias)
+        keys.createKey(alias, algorithm)
         val identity = SiopIdentity(
             id = UUID.randomUUID().toString(),
             clientId = clientId,
@@ -106,6 +123,7 @@ class SiopIdentityStore(
             note = note,
             createdAtEpochMillis = now(),
             keyAlias = alias,
+            algorithm = algorithm,
         )
         try {
             records.save(identity)
@@ -147,15 +165,26 @@ class SiopIdentityStore(
         records.remove(identity.id)
     }
 
-    fun keyProvider(identity: SiopIdentity): SiopKeyProvider =
-        keys.key(identity.keyAlias) ?: throw SiopError.InvalidKey("no key for this identity")
+    /**
+     * The key behind [identity]. One of another type than the record says is
+     * refused rather than used: it would sign with an algorithm the identity
+     * was never offered for.
+     */
+    fun keyProvider(identity: SiopIdentity): SiopKeyProvider {
+        val key = keys.key(identity.keyAlias) ?: throw SiopError.InvalidKey("no key for this identity")
+        if (key.algorithm != identity.algorithm) {
+            throw SiopError.InvalidKey("the key signs ${key.algorithm}, the identity ${identity.algorithm}")
+        }
+        return key
+    }
 
-    fun publicJwk(identity: SiopIdentity): RsaPublicJwk = keyProvider(identity).publicJwk()
+    fun publicJwk(identity: SiopIdentity): PublicJwk = keyProvider(identity).publicJwk()
 
     /**
      * A key-per-RP key exists only because the user once answered this RP, so
      * it is marked used. Takes it over at most once, and creates nothing when
-     * there is no such key.
+     * there is no such key. That version made only RSA keys, so the identity
+     * is RS256.
      */
     private fun adoptPerRpKey(clientId: String, held: List<SiopIdentity>): SiopIdentity? {
         val alias = SiopKeyStore.alias(aliasPrefix, clientId)
@@ -168,6 +197,7 @@ class SiopIdentityStore(
             createdAtEpochMillis = now(),
             lastUsedAtEpochMillis = now(),
             keyAlias = alias,
+            algorithm = SigningAlgorithm.RS256,
         )
         records.save(adopted)
         return adopted
@@ -218,7 +248,7 @@ class InMemoryIdentityKeys : SiopIdentityKeys {
     private val byAlias = mutableMapOf<String, SiopKeyProvider>()
 
     override fun key(alias: String): SiopKeyProvider? = byAlias[alias]
-    override fun createKey(alias: String): SiopKeyProvider =
-        KeyPairProvider.generate().also { byAlias[alias] = it }
+    override fun createKey(alias: String, algorithm: SigningAlgorithm): SiopKeyProvider =
+        KeyPairProvider.generate(algorithm).also { byAlias[alias] = it }
     override fun removeKey(alias: String) { byAlias.remove(alias) }
 }

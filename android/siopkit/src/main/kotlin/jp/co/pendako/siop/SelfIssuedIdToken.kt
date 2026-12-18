@@ -18,6 +18,11 @@ object SelfIssuedIdToken {
         expiresInSeconds: Long = LIFETIME_SECONDS,
         nowEpochSeconds: Long = System.currentTimeMillis() / 1000,
     ): String {
+        // An RP that registered one algorithm may accept no other
+        // (docs/decisions/0017), so a key of another type is not used at all.
+        if (key.algorithm != request.signingAlgorithm) {
+            throw SiopError.InvalidKey("this key signs ${key.algorithm}, the request asks for ${request.signingAlgorithm}")
+        }
         val jwk = key.publicJwk()
         val claims = buildJsonObject {
             put("iss", ISSUER)
@@ -30,6 +35,6 @@ object SelfIssuedIdToken {
             put("iat", nowEpochSeconds)
             put("exp", nowEpochSeconds + expiresInSeconds)
         }
-        return Jws.signRs256(claims, key)
+        return Jws.sign(claims, key)
     }
 }

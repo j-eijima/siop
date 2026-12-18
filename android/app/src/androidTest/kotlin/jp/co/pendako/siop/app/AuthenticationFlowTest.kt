@@ -23,6 +23,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.net.URLEncoder
 import java.util.Locale
 import jp.co.pendako.siop.SelfIssuedIdTokenValidator
+import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.SiopIdentityStore
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -209,8 +210,8 @@ class AuthenticationFlowTest {
     @Test
     fun choosingAnotherIdentityChangesTheSubjectSigned() {
         val session = session(url = null)
-        val personal = session.createIdentity(clientId, "Personal", "")!!
-        val testing = session.createIdentity(clientId, "Testing", "")!!
+        val personal = session.createIdentity(clientId, SigningAlgorithm.RS256, "Personal", "")!!
+        val testing = session.createIdentity(clientId, SigningAlgorithm.RS256, "Testing", "")!!
         session.receive(requestUrl)
         var redirect: String? = null
         show(session) { redirect = it; true }
@@ -224,6 +225,33 @@ class AuthenticationFlowTest {
         val token = requireNotNull(redirect).substringAfter("#id_token=").substringBefore("&")
         val sub = SelfIssuedIdTokenValidator.validate(token, clientId, "n-0S6_WzA2Mj").getValue("sub").jsonPrimitive.content
         assertEquals(session.subjectOf(testing), sub)
+    }
+
+    /**
+     * An RP that registers ES256 is shown its RS256 identity, which cannot be
+     * chosen; with no other, it is answered as by a new ES256 identity
+     * (docs/decisions/0017).
+     */
+    @Test
+    fun anIdentityOfAnotherAlgorithmIsShownButNotChosen() {
+        val session = session(url = null)
+        val rs = session.createIdentity(clientId, SigningAlgorithm.RS256, "Personal", "")!!
+        session.receive(requestUrl + "&registration=%7B%22id_token_signed_response_alg%22%3A%22ES256%22%7D")
+        var redirect: String? = null
+        show(session) { redirect = it; true }
+
+        composeRule.onNodeWithText("Personal").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Signs RS256", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Personal").performClick()
+        assertNull("別のアルゴリズムの識別子が選ばれている", subjectShown())
+        composeRule.onNodeWithText("Use a new identity").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("approve").performClick()
+        composeRule.waitForIdle()
+        val token = requireNotNull(redirect).substringAfter("#id_token=").substringBefore("&")
+        val sub = SelfIssuedIdTokenValidator.validate(token, clientId, "n-0S6_WzA2Mj", SigningAlgorithm.ES256)
+            .getValue("sub").jsonPrimitive.content
+        assertNotEquals(session.subjectOf(rs), sub)
     }
 
     @Test

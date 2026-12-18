@@ -13,4 +13,6 @@ public enum SIOPError: Error, Equatable {
     case keyStore(OSStatus)
     /// A stored identity record does not decode.
     case unreadableRecord
+    /// The key signs another algorithm than the request registered.
+    case algorithmMismatch(requested: SigningAlgorithm, key: SigningAlgorithm)
 }

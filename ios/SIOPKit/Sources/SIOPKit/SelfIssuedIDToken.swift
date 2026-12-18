@@ -8,12 +8,18 @@ public enum SelfIssuedIDToken {
     /// How long an issued token stays valid, unless the caller says otherwise.
     public static let lifetime: TimeInterval = 600
 
+    /// Refuses a key whose algorithm is not the one the request registered.
+    /// The RP said what it can verify, and an identity answers only requests
+    /// for its own algorithm (docs/decisions/0017).
     public static func issue(
         for request: AuthorizationRequest,
         key: SIOPKeyProvider,
         expiresIn: TimeInterval = lifetime,
         now: Date = Date()
     ) throws -> String {
+        guard key.algorithm == request.idTokenSigningAlgorithm else {
+            throw SIOPError.algorithmMismatch(requested: request.idTokenSigningAlgorithm, key: key.algorithm)
+        }
         let jwk = try key.publicJWK()
         let claims: [String: Any] = [
             "iss": issuer,
@@ -24,6 +30,6 @@ public enum SelfIssuedIDToken {
             "iat": Int(now.timeIntervalSince1970),
             "exp": Int(now.addingTimeInterval(expiresIn).timeIntervalSince1970),
         ]
-        return try JWS.signRS256(payload: claims, key: key)
+        return try JWS.sign(payload: claims, key: key)
     }
 }

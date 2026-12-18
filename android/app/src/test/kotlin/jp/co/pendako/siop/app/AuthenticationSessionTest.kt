@@ -4,6 +4,7 @@ import jp.co.pendako.siop.AuthorizationRequest
 import jp.co.pendako.siop.InMemoryIdentityKeys
 import jp.co.pendako.siop.InMemoryIdentityRecords
 import jp.co.pendako.siop.SelfIssuedIdTokenValidator
+import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.SiopError
 import jp.co.pendako.siop.SiopIdentity
 import jp.co.pendako.siop.SiopIdentityKeys
@@ -88,8 +89,8 @@ class AuthenticationSessionTest {
     fun theResponseIsSignedAsTheChosenIdentity() {
         val deliveries = Deliveries()
         val session = AuthenticationSession(SiopIdentityStore.ephemeral())
-        val personal = session.createIdentity(clientId, "個人用", "")!!
-        val testing = session.createIdentity(clientId, "テスト用", "")!!
+        val personal = session.createIdentity(clientId, SigningAlgorithm.RS256, "個人用", "")!!
+        val testing = session.createIdentity(clientId, SigningAlgorithm.RS256, "テスト用", "")!!
 
         session.approve(consent(session), testing, deliveries::deliver)
 
@@ -103,7 +104,7 @@ class AuthenticationSessionTest {
     fun anIdentityNeverAnswersAnotherRp() {
         val deliveries = Deliveries()
         val session = AuthenticationSession(SiopIdentityStore.ephemeral())
-        val other = session.createIdentity("https://other.example/cb", "別の RP", "")!!
+        val other = session.createIdentity("https://other.example/cb", SigningAlgorithm.RS256, "別の RP", "")!!
 
         session.approve(consent(session), other, deliveries::deliver)
 
@@ -114,8 +115,8 @@ class AuthenticationSessionTest {
     @Test
     fun theIdentityThatAnsweredLastIsOfferedFirst() {
         val session = AuthenticationSession(SiopIdentityStore.ephemeral())
-        session.createIdentity(clientId, "a", "")!!
-        val b = session.createIdentity(clientId, "b", "")!!
+        session.createIdentity(clientId, SigningAlgorithm.RS256, "a", "")!!
+        val b = session.createIdentity(clientId, SigningAlgorithm.RS256, "b", "")!!
 
         session.approve(consent(session), b, Deliveries()::deliver)
 
@@ -125,7 +126,7 @@ class AuthenticationSessionTest {
     @Test
     fun renamingKeepsTheSubject() {
         val session = AuthenticationSession(SiopIdentityStore.ephemeral())
-        val identity = session.createIdentity(clientId, "before", "")!!
+        val identity = session.createIdentity(clientId, SigningAlgorithm.RS256, "before", "")!!
         val before = session.subjectOf(identity)
 
         session.relabel(identity, "after", "メモ")
@@ -140,7 +141,7 @@ class AuthenticationSessionTest {
     @Test
     fun answeringAsAnIdentityRenamedSinceKeepsTheNewName() {
         val session = AuthenticationSession(SiopIdentityStore.ephemeral())
-        val stale = session.createIdentity(clientId, "before", "")!!
+        val stale = session.createIdentity(clientId, SigningAlgorithm.RS256, "before", "")!!
         session.relabel(stale, "after", "")
 
         session.approve(consent(session), stale, Deliveries()::deliver)
@@ -151,7 +152,7 @@ class AuthenticationSessionTest {
     @Test
     fun aKeyPerRpKeyIsOfferedWhenItsRpAsks() {
         val keys = InMemoryIdentityKeys()
-        val perRp = keys.createKey(SiopKeyStore.alias("test", clientId))
+        val perRp = keys.createKey(SiopKeyStore.alias("test", clientId), SigningAlgorithm.RS256)
         val store = SiopIdentityStore(InMemoryIdentityRecords(), keys, "test", adoptsPerRpKeys = true)
         val session = AuthenticationSession(store)
 
@@ -164,16 +165,20 @@ class AuthenticationSessionTest {
     /** Keys that cannot be read at all, as when the keystore refuses. */
     private class UnreadableKeys : SiopIdentityKeys {
         override fun key(alias: String): SiopKeyProvider? = throw SiopError.Storage("keystore refused")
-        override fun createKey(alias: String): SiopKeyProvider = InMemoryIdentityKeys().createKey(alias)
+        override fun createKey(alias: String, algorithm: SigningAlgorithm): SiopKeyProvider =
+            InMemoryIdentityKeys().createKey(alias, algorithm)
         override fun removeKey(alias: String) {}
     }
 
-    /** Keys that exist, but stop being readable once told to. */
+    /** Keys that exist, but stop being readable once told to. Keys made afterwards stay readable. */
     private class ForgetfulKeys : SiopIdentityKeys {
         private val base = InMemoryIdentityKeys()
-        var forgets = false
-        override fun key(alias: String): SiopKeyProvider? = if (forgets) null else base.key(alias)
-        override fun createKey(alias: String) = base.createKey(alias)
+        private val made = mutableListOf<String>()
+        private val forgotten = mutableSetOf<String>()
+        fun forget() { forgotten += made }
+        override fun key(alias: String): SiopKeyProvider? = if (alias in forgotten) null else base.key(alias)
+        override fun createKey(alias: String, algorithm: SigningAlgorithm) =
+            base.createKey(alias, algorithm).also { made += alias }
         override fun removeKey(alias: String) = base.removeKey(alias)
     }
 
@@ -218,8 +223,8 @@ class AuthenticationSessionTest {
         val keys = ForgetfulKeys()
         val deliveries = Deliveries()
         val session = AuthenticationSession(SiopIdentityStore(InMemoryIdentityRecords(), keys, "test"))
-        session.createIdentity(clientId, "established", "")!!
-        keys.forgets = true
+        session.createIdentity(clientId, SigningAlgorithm.RS256, "established", "")!!
+        keys.forget()
 
         val request = consent(session)
         assertNull("読めない鍵の識別子に sub が付いている", session.subjectOf(session.identities.single()))
@@ -234,12 +239,91 @@ class AuthenticationSessionTest {
     @Test
     fun deletingRemovesTheIdentity() {
         val session = AuthenticationSession(SiopIdentityStore.ephemeral())
-        val identity = session.createIdentity(clientId, "gone", "")!!
+        val identity = session.createIdentity(clientId, SigningAlgorithm.RS256, "gone", "")!!
 
         session.delete(identity)
 
         assertTrue(session.identities.isEmpty())
         assertNull(session.subjectOf(identity))
+    }
+
+    // The algorithm the RP registered (docs/decisions/0017)
+
+    private val es256Url = requestUrl() + "&registration=%7B%22id_token_signed_response_alg%22%3A%22ES256%22%7D"
+
+    private fun es256Consent(session: AuthenticationSession): AuthorizationRequest {
+        session.receive(es256Url)
+        return (session.phase as AuthenticationSession.Phase.Consent).request
+    }
+
+    /** RS256 identities are shown to an ES256 request but cannot answer it. */
+    @Test
+    fun identitiesOfAnotherAlgorithmAreNotOffered() {
+        val session = AuthenticationSession(SiopIdentityStore.ephemeral())
+        val rs = session.createIdentity(clientId, SigningAlgorithm.RS256, "RSA", "")!!
+        val es = session.createIdentity(clientId, SigningAlgorithm.ES256, "EC", "")!!
+
+        val request = es256Consent(session)
+
+        assertEquals(SigningAlgorithm.ES256, request.signingAlgorithm)
+        assertEquals(listOf(rs.id, es.id).sorted(), session.identitiesFor(clientId).map { it.id }.sorted())
+        assertEquals(listOf(es.id), session.identitiesAnswering(request).map { it.id })
+        assertEquals(listOf(rs.id), session.identitiesAnswering(consent(session)).map { it.id })
+    }
+
+    /** With none that signs ES256, the RP is answered as for the first time: by a new ES256 identity. */
+    @Test
+    fun anEs256RequestWithOnlyRs256IdentitiesCreatesAnEs256One() {
+        val deliveries = Deliveries()
+        val session = AuthenticationSession(SiopIdentityStore.ephemeral())
+        val rs = session.createIdentity(clientId, SigningAlgorithm.RS256, "RSA", "")!!
+
+        session.approve(es256Consent(session), null, deliveries::deliver)
+
+        assertTrue(session.phase is AuthenticationSession.Phase.Sent)
+        val created = session.identities.single { it.id != rs.id }
+        assertEquals(SigningAlgorithm.ES256, created.algorithm)
+        val token = deliveries.urls.single().substringAfter("#id_token=").substringBefore("&")
+        val sub = SelfIssuedIdTokenValidator.validate(token, clientId, "n1", SigningAlgorithm.ES256)
+            .getValue("sub").jsonPrimitive.content
+        assertEquals(session.subjectOf(created), sub)
+        assertNotEquals(session.subjectOf(rs), sub)
+    }
+
+    @Test
+    fun anIdentityOfAnotherAlgorithmCannotAnswer() {
+        val deliveries = Deliveries()
+        val session = AuthenticationSession(SiopIdentityStore.ephemeral())
+        val rs = session.createIdentity(clientId, SigningAlgorithm.RS256, "RSA", "")!!
+
+        session.approve(es256Consent(session), rs, deliveries::deliver)
+
+        assertEquals(AuthenticationSession.Phase.Failed(Failure.SignsOnly("RS256", "ES256")), session.phase)
+        assertTrue(deliveries.urls.isEmpty())
+        assertEquals(1, session.identities.size)
+    }
+
+    /** An identity that cannot answer this request anyway does not stop a new one being made for it. */
+    @Test
+    fun anUnreadableIdentityOfAnotherAlgorithmDoesNotBlock() {
+        val keys = ForgetfulKeys()
+        val session = AuthenticationSession(SiopIdentityStore(InMemoryIdentityRecords(), keys, "test"))
+        session.createIdentity(clientId, SigningAlgorithm.RS256, "RSA", "")!!
+        keys.forget()
+
+        session.approve(es256Consent(session), null, Deliveries()::deliver)
+
+        assertTrue(session.phase is AuthenticationSession.Phase.Sent)
+    }
+
+    @Test
+    fun aRegistrationNamingAnotherAlgorithmIsAnInvalidRequest() {
+        val session = AuthenticationSession(SiopIdentityStore.ephemeral())
+        session.receive(requestUrl() + "&registration=%7B%22id_token_signed_response_alg%22%3A%22HS256%22%7D")
+
+        val phase = session.phase
+        assertTrue("不正な registration で同意画面へ進んでいる", phase is AuthenticationSession.Phase.Failed)
+        assertTrue((phase as AuthenticationSession.Phase.Failed).failure is Failure.InvalidRequest)
     }
 
     // What is kept for when the process is ended

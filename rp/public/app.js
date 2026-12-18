@@ -5,7 +5,7 @@
 import { known, onLanguageChange, t } from "./i18n.js";
 import { renderParams } from "./params-table.js";
 import { writePendingRequest } from "./pending.js";
-import { httpRedirectForbidden } from "./spec-rules.js";
+import { httpRedirectForbidden, requestedSigningAlg, withSigningAlg } from "./spec-rules.js";
 
 const STORAGE_KEY = "siop-rp.pending-request";
 
@@ -48,6 +48,7 @@ const requestURLBlock = document.getElementById("requestURL");
 const startLink = document.getElementById("start-authentication");
 const warningsBox = document.getElementById("warnings");
 const warningList = document.getElementById("warningList");
+const algSelect = document.getElementById("alg");
 
 function buildRequestURL() {
   const query = new URLSearchParams();
@@ -81,6 +82,9 @@ function warnings() {
   // (docs/decisions/0013).
   if (httpRedirectForbidden(redirect || clientID)) found.push(t("warn.http"));
   if (clientID && clientID !== redirectURI) found.push(t("warn.elsewhere"));
+  const signing = requestedSigningAlg(valueOf("registration"));
+  if (signing.invalid) found.push(t("warn.registration"));
+  else if (!["RS256", "ES256"].includes(signing.alg)) found.push(t("warn.alg", { alg: signing.alg }));
   return found;
 }
 
@@ -92,7 +96,9 @@ function renderFields() {
   renderParams(paramsBox, parameters.map((parameter, index) => ({
     ...parameter,
     why: whyFor(parameter.name),
-    checked: parameter.checked ? t("badge.checked") : undefined,
+    // registration is checked too: it names the algorithm the token must be
+    // signed with.
+    checked: (parameter.checked || parameter.name === "registration") ? t("badge.checked") : undefined,
     // Only added parameters get an editable name; the required ones are fixed.
     onNameChange: parameter.removable
       ? (next) => { parameters[index].name = next; refresh(); }
@@ -138,11 +144,16 @@ function refresh({ record = true, removed = null } = {}) {
   requestURLBlock.textContent = requestURL.replace(/&/g, "\n&");
   if (writable) startLink.href = requestURL;
 
-  // What the callback will check the response against.
+  // What the callback will check the response against. The algorithm is the
+  // one this request registers, so the response is held to what was asked for
+  // and never to what it says of itself (docs/decisions/0017).
+  const signing = requestedSigningAlg(valueOf("registration"));
+  algSelect.value = signing.alg;
   const expected = {
     nonce: valueOf("nonce"),
     state: valueOf("state"),
     audience: valueOf("client_id"),
+    alg: signing.alg,
     requestURL,
   };
   const serialized = JSON.stringify(expected);
@@ -175,6 +186,7 @@ function refresh({ record = true, removed = null } = {}) {
     { name: "aud", value: expected.audience, why: t("expect.aud") },
     { name: "nonce", value: expected.nonce, why: t("expect.nonce") },
     { name: "state", value: expected.state, why: t("expect.state") },
+    { name: "alg", value: expected.alg, why: t(`expect.alg.${signing.source}`) },
   ]);
 
   // Section 7.3 request, spelled out for anyone reading along in the console.
@@ -197,6 +209,22 @@ document.getElementById("regenerate").addEventListener("click", () => {
 
 document.getElementById("reset").addEventListener("click", () => {
   parameters = defaultParameters();
+  render();
+});
+
+// The algorithm is asked for in registration (Section 7.2.1), so choosing one
+// edits that parameter, keeping whatever else it carries; typing into it
+// directly works as well, and the choice follows it.
+algSelect.addEventListener("change", () => {
+  const index = parameters.findIndex((parameter) => parameter.name === "registration");
+  const next = withSigningAlg(index < 0 ? "" : parameters[index].value, algSelect.value);
+  if (index < 0) {
+    if (next) parameters.push({ name: "registration", value: next, removable: true, ...ADDITIONAL.registration });
+  } else if (next) {
+    parameters[index].value = next;
+  } else {
+    parameters.splice(index, 1);
+  }
   render();
 });
 

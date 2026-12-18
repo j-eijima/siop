@@ -20,8 +20,10 @@ export function base64urlEncode(bytes) {
 }
 
 /// The members RFC 7638 hashes, in lexicographic order and without
-/// whitespace — the exact input to the thumbprint.
+/// whitespace — the exact input to the thumbprint. Each key type has its own:
+/// `e`, `kty`, `n` for RSA, and `crv`, `kty`, `x`, `y` for EC.
 export function canonicalJWK(jwk) {
+  if (jwk?.kty === "EC") return JSON.stringify({ crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y });
   return JSON.stringify({ e: jwk.e, kty: jwk.kty, n: jwk.n });
 }
 
@@ -30,6 +32,22 @@ export function canonicalJWK(jwk) {
 export async function jwkThumbprint(jwk) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJWK(jwk)));
   return base64urlEncode(new Uint8Array(digest));
+}
+
+/// The algorithms a Self-Issued OP may sign with (Section 7.5), each with the
+/// one key type that can make its signatures (docs/decisions/0017).
+const KEY_TYPE = { RS256: "RSA", ES256: "EC" };
+
+/// What `sub_jwk` holds: "RSA", "EC" for a P-256 key, or a note on why it is
+/// neither.
+function keyTypeOf(jwk) {
+  const strings = (...names) => names.every((name) => typeof jwk[name] === "string" && jwk[name] !== "");
+  if (!jwk || typeof jwk !== "object") return { note: "notPublicKey" };
+  if (jwk.kty === "RSA" && strings("n", "e")) return "RSA";
+  if (jwk.kty === "EC" && strings("x", "y")) {
+    return jwk.crv === "P-256" ? "EC" : { note: "otherCurve", crv: String(jwk.crv ?? "") };
+  }
+  return { note: "notPublicKey" };
 }
 
 const NONE = { note: "none" };
@@ -65,7 +83,13 @@ export function checkState(sent, received) {
 ///
 /// `audience` and `nonce` are what this RP sent. Leaving one out skips that
 /// comparison; passing null — no record of the request — fails it.
-export async function verifySelfIssuedIDToken(idToken, { audience, nonce, now = Date.now() / 1000, clockSkewSeconds = 120 } = {}) {
+///
+/// `alg` is the algorithm the request registered (Section 7.2.1,
+/// `id_token_signed_response_alg`), RS256 when it registered none. It comes
+/// from the request, never from the token: a token is held to the algorithm
+/// it was asked for, and to the one key type that algorithm signs with. Null —
+/// no record of the request — fails the check and leaves no key to verify with.
+export async function verifySelfIssuedIDToken(idToken, { audience, nonce, alg = "RS256", now = Date.now() / 1000, clockSkewSeconds = 120 } = {}) {
   const checks = [];
   const record = (id, ok, expected, actual) => {
     checks.push({ id, ok, expected, actual });
@@ -92,21 +116,30 @@ export async function verifySelfIssuedIDToken(idToken, { audience, nonce, now = 
   }
   record("structure", true, jws, { note: "segments", count: 3 });
 
-  // Section 7.1: RS256 is the algorithm a Self-Issued OP must support.
-  record("alg", header.alg === "RS256", "RS256", valueOf(header.alg));
+  // Section 7.5: RS256 by default, ES256 when the request registered it.
+  record("alg", typeof alg === "string" && header.alg === alg, expectation(alg), valueOf(header.alg));
 
   // Section 7.5 (2)
   record("iss", payload.iss === SELF_ISSUED_ISSUER, SELF_ISSUED_ISSUER, valueOf(payload.iss));
 
-  // Section 7.5 (3)
+  // Section 7.5 (3): a key of the type the expected algorithm signs with.
   const jwk = payload.sub_jwk;
-  const hasJWK = Boolean(jwk) && jwk.kty === "RSA" && typeof jwk.n === "string" && typeof jwk.e === "string";
-  record("sub_jwk", hasJWK, { note: "rsaKeyMembers" }, { note: hasJWK ? "rsaKey" : "notRsaKey" });
+  const held = keyTypeOf(jwk);
+  const wanted = typeof alg === "string" ? KEY_TYPE[alg] : undefined;
+  const keyOK = wanted !== undefined && held === wanted;
+  record("sub_jwk", keyOK,
+    alg === null ? { note: "noRecord" }
+      : wanted === "RSA" ? { note: "rsaKeyMembers" }
+        : wanted === "EC" ? { note: "ecKeyMembers" }
+          : { note: "noKeyForAlg", alg: String(alg) },
+    held === "RSA" ? { note: "rsaKey" } : held === "EC" ? { note: "ecKey" } : held);
 
   // Section 7.5 (4): sub must be the thumbprint of sub_jwk, which is what binds
   // the identifier to the key — without it the subject could be claimed freely.
+  // A key has its thumbprint whichever algorithm was expected, so this check
+  // stands apart from the one above.
   let thumbprint = null;
-  if (hasJWK) {
+  if (typeof held === "string") {
     thumbprint = await jwkThumbprint(jwk);
     record("sub", payload.sub === thumbprint, thumbprint, valueOf(payload.sub));
   } else {
@@ -115,24 +148,30 @@ export async function verifySelfIssuedIDToken(idToken, { audience, nonce, now = 
 
   // Section 7.5 (5)
   const valid = { note: "validSignature" };
-  if (hasJWK && header.alg === "RS256") {
+  if (keyOK && header.alg === alg) {
     let actual;
     let verified = false;
     try {
-      const key = await crypto.subtle.importKey(
-        "jwk",
-        { kty: "RSA", n: jwk.n, e: jwk.e, alg: "RS256", ext: true },
-        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-        false,
-        ["verify"],
-      );
-      verified = await crypto.subtle.verify(
-        { name: "RSASSA-PKCS1-v1_5" },
-        key,
-        signature,
-        new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
-      );
-      actual = verified ? valid : { note: "invalidSignature" };
+      if (alg === "ES256" && signature.length !== 64) {
+        // RFC 7518 Section 3.4: R and S, 32 bytes each, side by side — not the
+        // DER a crypto library may hand back.
+        actual = { note: "notRawSignature", length: signature.length };
+      } else {
+        const [imported, algorithm] = alg === "ES256"
+          ? [{ kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y, ext: true },
+            { name: "ECDSA", namedCurve: "P-256" }]
+          : [{ kty: "RSA", n: jwk.n, e: jwk.e, alg: "RS256", ext: true },
+            { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }];
+        const key = await crypto.subtle.importKey("jwk", imported, algorithm, false, ["verify"]);
+        // WebCrypto's ECDSA takes the signature as raw r ‖ s, as JWS carries it.
+        verified = await crypto.subtle.verify(
+          alg === "ES256" ? { name: "ECDSA", hash: "SHA-256" } : { name: "RSASSA-PKCS1-v1_5" },
+          key,
+          signature,
+          new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
+        );
+        actual = verified ? valid : { note: "invalidSignature" };
+      }
     } catch (error) {
       actual = { note: "unverifiable", reason: error.message };
     }

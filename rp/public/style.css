@@ -85,6 +85,7 @@ input, textarea, select { width: 100%; background: #fafbf8; border: 1px solid va
 input.protocol { font: 11px/1.7 var(--mono); }
 .form-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
 .form-actions button { font-size: 11px; }
+.field.signing { margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .warnings { margin-top: 16px; padding: 12px 14px; border-radius: 8px; background: var(--red-bg); color: var(--red); font-size: 11px; }
 .warnings ul { margin: 6px 0 0; padding-left: 18px; }
 

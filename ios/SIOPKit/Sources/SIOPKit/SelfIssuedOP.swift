@@ -11,9 +11,10 @@ public struct SelfIssuedOP {
         self.keyStore = keyStore
     }
 
-    /// The identifier this device presents to `clientID`.
-    public func subject(for clientID: String) throws -> String {
-        try keyStore.subject(for: clientID)
+    /// The identifier this device presents to `clientID` when it signs with
+    /// `algorithm`.
+    public func subject(for clientID: String, algorithm: SigningAlgorithm = .rs256) throws -> String {
+        try keyStore.subject(for: clientID, algorithm: algorithm)
     }
 
     /// Parses an authentication request URL (openid://...) and produces the
@@ -25,7 +26,11 @@ public struct SelfIssuedOP {
     /// Issues an ID Token for an already-parsed request, e.g. after the user
     /// has approved it on a consent screen.
     public func respond(to request: AuthorizationRequest, now: Date = Date()) throws -> AuthenticationResponse {
-        try Self.respond(to: request, signingWith: try keyStore.keyProvider(for: request.clientID), now: now)
+        try Self.respond(
+            to: request,
+            signingWith: try keyStore.keyProvider(for: request.clientID, algorithm: request.idTokenSigningAlgorithm),
+            now: now
+        )
     }
 
     /// Issues an ID Token signed with a key the caller has already chosen —

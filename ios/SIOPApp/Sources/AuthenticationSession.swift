@@ -28,7 +28,7 @@ final class AuthenticationSession: ObservableObject {
     @Published private(set) var identities: [SIOPIdentity] = []
     /// The public key of each identity whose key could be read. An identity
     /// missing from here is still listed, but cannot answer.
-    @Published private(set) var publicKeys: [SIOPIdentity.ID: RSAPublicJWK] = [:]
+    @Published private(set) var publicKeys: [SIOPIdentity.ID: PublicJWK] = [:]
     /// An identity operation that failed, to be shown and then cleared.
     @Published var problem: String?
 
@@ -60,20 +60,30 @@ final class AuthenticationSession: ObservableObject {
 
     // MARK: - Identities
 
-    /// The identities that may answer `clientID`, in the order to offer them.
+    /// The identities of `clientID`, in the order to offer them. Not all of
+    /// them may answer a given request: `SIOPIdentity.canAnswer(_:)` says
+    /// which sign the algorithm it registered.
     func identities(for clientID: String) -> [SIOPIdentity] {
         identities.filter { $0.clientID == clientID }
+    }
+
+    /// The identities that may answer `request`: the RP's, signing the
+    /// algorithm it registered (docs/decisions/0017).
+    func identities(answering request: AuthorizationRequest) -> [SIOPIdentity] {
+        identities.filter { $0.canAnswer(request) }
     }
 
     func subject(of identity: SIOPIdentity) -> String? {
         publicKeys[identity.id]?.thumbprint()
     }
 
-    /// Makes a key, so only ever at the user's explicit request.
+    /// Makes a key, so only ever at the user's explicit request. It signs
+    /// `algorithm` for good, so this is the algorithm of the request the user
+    /// is answering.
     @discardableResult
-    func createIdentity(for clientID: String, label: String, note: String) -> SIOPIdentity? {
+    func createIdentity(for clientID: String, algorithm: SigningAlgorithm, label: String, note: String) -> SIOPIdentity? {
         do {
-            let created = try store.createIdentity(for: clientID, label: label, note: note)
+            let created = try store.createIdentity(for: clientID, algorithm: algorithm, label: label, note: note)
             refresh()
             return created
         } catch {
@@ -113,7 +123,7 @@ final class AuthenticationSession: ObservableObject {
     /// key cannot be read is kept without one, so it is shown as unusable.
     private func reload() throws {
         identities = try store.allIdentities()
-        var keys: [SIOPIdentity.ID: RSAPublicJWK] = [:]
+        var keys: [SIOPIdentity.ID: PublicJWK] = [:]
         for identity in identities {
             keys[identity.id] = try? store.publicJWK(of: identity)
         }
@@ -167,22 +177,30 @@ final class AuthenticationSession: ObservableObject {
 
     /// Signs as `identity`, or — when there is none to sign as — as a new
     /// identity for this RP, made now because the user has just said to
-    /// answer (docs/decisions/0004).
+    /// answer (docs/decisions/0004). The new identity signs the algorithm the
+    /// request registered, as any identity answering it must
+    /// (docs/decisions/0017).
     func approve(_ request: AuthorizationRequest, as identity: SIOPIdentity?) {
         if let identity, identity.clientID != request.clientID {
             // Two RPs answered by one identity would be handed one subject.
             phase = .failed(String(localized: "This identity answers only \(identity.clientID). It cannot answer another RP."))
             return
         }
-        if identity == nil, !identities(for: request.clientID).isEmpty {
-            // A new identity is made only for an RP that has none. One whose
-            // identity exists but cannot sign right now gets no stand-in:
-            // that would answer as someone else.
+        if let identity, identity.algorithm != request.idTokenSigningAlgorithm {
+            // The RP said what it can verify. A token in another algorithm
+            // would fail there, so it is not sent.
+            phase = .failed(String(localized: "This identity signs \(identity.algorithm.rawValue), and this request asks for \(request.idTokenSigningAlgorithm.rawValue)."))
+            return
+        }
+        if identity == nil, !identities(answering: request).isEmpty {
+            // A new identity is made only when the RP has none that can
+            // answer this request. One whose identity exists but cannot sign
+            // right now gets no stand-in: that would answer as someone else.
             phase = .failed(String(localized: "This RP already has an identity, but its key cannot be read. No new one was made in its place."))
             return
         }
         do {
-            let signer = try identity ?? store.createIdentity(for: request.clientID)
+            let signer = try identity ?? store.createIdentity(for: request.clientID, algorithm: request.idTokenSigningAlgorithm)
             let response = try SelfIssuedOP.respond(to: request, signingWith: try store.keyProvider(for: signer))
             _ = try? store.markUsed(signer)
             refresh()
@@ -253,6 +271,8 @@ final class AuthenticationSession: ObservableObject {
         case let .invalidToken(reason): return String(localized: "Invalid ID Token: \(reason)")
         case let .keyStore(status): return String(localized: "Keychain unavailable (OSStatus \(Int(status)))")
         case .unreadableRecord: return String(localized: "An identity record on this device cannot be read")
+        case let .algorithmMismatch(requested, key):
+            return String(localized: "The key signs \(key.rawValue), and the request asks for \(requested.rawValue)")
         }
     }
 }

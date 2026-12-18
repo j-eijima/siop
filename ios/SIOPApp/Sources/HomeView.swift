@@ -64,7 +64,11 @@ struct HomeView: View {
                 LabeledContent { Text(verbatim: "openid:") } label: { Text(verbatim: "authorization_endpoint") }
                 LabeledContent { Text(verbatim: "id_token") } label: { Text(verbatim: "response_types") }
                 LabeledContent { Text(verbatim: "pairwise") } label: { Text(verbatim: "subject_types") }
-                LabeledContent { Text(verbatim: "RS256") } label: { Text(verbatim: "alg") }
+                LabeledContent {
+                    Text(verbatim: SigningAlgorithm.allCases.map(\.rawValue).joined(separator: ", "))
+                } label: {
+                    Text(verbatim: "alg")
+                }
             } header: {
                 Text("Discovery metadata")
             } footer: {

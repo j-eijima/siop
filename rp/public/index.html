@@ -39,6 +39,14 @@
         <span class="badge blue" data-i18n="badge.byRP">Built by the RP</span>
       </div>
       <div class="pad">
+        <div class="field signing">
+          <div class="field-head"><label for="alg" data-i18n="alg.label">ID Token signing algorithm</label><span class="badge">§7.2.1 / 7.5</span></div>
+          <select id="alg">
+            <option value="RS256">RS256</option>
+            <option value="ES256">ES256</option>
+          </select>
+          <small data-i18n="alg.hint">ES256 is asked for in registration; RS256 is the default and needs nothing. The OP answers with an identity of the algorithm asked for, so switching gives a different sub.</small>
+        </div>
         <div class="fields" id="params"></div>
         <div class="form-actions">
           <button type="button" id="addParam" data-i18n="button.addParam">Add parameter</button>

@@ -218,7 +218,8 @@ class MetadataTest {
         assertEquals(SelfIssuedIdToken.ISSUER, configuration["issuer"])
         assertEquals("openid:", configuration["authorization_endpoint"])
         assertEquals(listOf("id_token"), configuration["response_types_supported"])
-        assertEquals(listOf("RS256"), configuration["id_token_signing_alg_values_supported"])
+        // RS256 by default, ES256 when the RP registers it (docs/decisions/0017).
+        assertEquals(listOf("RS256", "ES256"), configuration["id_token_signing_alg_values_supported"])
 
         // request / request_uri are not handled. request_uri_parameter_supported
         // defaults to true when omitted, so it has to be present and false.

@@ -46,8 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import jp.co.pendako.siop.AuthorizationRequest
-import jp.co.pendako.siop.RsaPublicJwk
+import jp.co.pendako.siop.PublicJwk
 import jp.co.pendako.siop.SelfIssuedIdToken
+import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.SiopIdentity
 
 /**
@@ -71,15 +72,18 @@ fun ConsentScreen(
     var chosenId by rememberSaveable(request) { mutableStateOf<String?>(null) }
     var editor by remember { mutableStateOf<EditorMode?>(null) }
 
+    // Every identity of this RP is shown; only those signing the algorithm
+    // the request asks for can answer it (docs/decisions/0017).
     val candidates = session.identitiesFor(request.clientId)
+    val answering = session.identitiesAnswering(request)
     // The identity the response will be signed as: the one the user picked, or
     // else the first that can sign. Null means a new one will be made.
-    val usable = candidates.filter { session.subjectOf(it) != null }
+    val usable = answering.filter { session.subjectOf(it) != null }
     val signer = usable.firstOrNull { it.id == chosenId } ?: usable.firstOrNull()
-    // This RP has identities but none can sign. A new one is not made in their
-    // place, since that would answer as someone else; the user can still
-    // create one on purpose.
-    val blocked = signer == null && candidates.isNotEmpty()
+    // This RP has identities that could answer but none can sign. A new one is
+    // not made in their place, since that would answer as someone else; the
+    // user can still create one on purpose.
+    val blocked = signer == null && answering.isNotEmpty()
 
     Scaffold(
         topBar = { CenterAlignedTopAppBar(title = { Text(stringResource(R.string.consent_title)) }) },
@@ -99,10 +103,11 @@ fun ConsentScreen(
                 IdentityPanel(
                     session = session,
                     candidates = candidates,
+                    requested = request.signingAlgorithm,
                     signer = signer,
                     onChoose = { chosenId = it.id },
                     onInspect = { editor = EditorMode.Inspect(it) },
-                    onCreate = { editor = EditorMode.Create(request.clientId) },
+                    onCreate = { editor = EditorMode.Create(request.clientId, request.signingAlgorithm) },
                 )
                 PreviewPanel(session, request, signer)
                 FragmentPanel(request)
@@ -150,11 +155,13 @@ private fun RequestPanel(request: AuthorizationRequest) {
 private fun IdentityPanel(
     session: AuthenticationSession,
     candidates: List<SiopIdentity>,
+    requested: SigningAlgorithm,
     signer: SiopIdentity?,
     onChoose: (SiopIdentity) -> Unit,
     onInspect: (SiopIdentity) -> Unit,
     onCreate: () -> Unit,
 ) {
+    val noneAnswers = candidates.none { it.algorithm == requested }
     Panel(
         title = stringResource(R.string.identities_header),
         subtitle = stringResource(R.string.identities_panel_subtitle),
@@ -163,10 +170,17 @@ private fun IdentityPanel(
         if (candidates.isEmpty()) {
             Text(stringResource(R.string.first_request), style = MaterialTheme.typography.bodyMedium)
         } else {
+            if (noneAnswers) {
+                Text(
+                    stringResource(R.string.none_signs_requested, requested.name),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             candidates.forEach { identity ->
                 IdentityChoice(
                     identity = identity,
                     subject = session.subjectOf(identity),
+                    requested = requested,
                     isSigner = identity.id == signer?.id,
                     onChoose = { onChoose(identity) },
                     onInspect = { onInspect(identity) },
@@ -189,11 +203,14 @@ private fun IdentityPanel(
 private fun IdentityChoice(
     identity: SiopIdentity,
     subject: String?,
+    requested: SigningAlgorithm,
     isSigner: Boolean,
     onChoose: () -> Unit,
     onInspect: () -> Unit,
 ) {
     val details = stringResource(R.string.details)
+    // Shown, so the user sees the RP knows them, but its key cannot sign this.
+    val signsRequested = identity.algorithm == requested
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -208,9 +225,23 @@ private fun IdentityChoice(
         Box(
             Modifier
                 .weight(1f)
-                .selectable(selected = isSigner, enabled = subject != null, role = Role.RadioButton, onClick = onChoose),
+                .selectable(
+                    selected = isSigner,
+                    enabled = subject != null && signsRequested,
+                    role = Role.RadioButton,
+                    onClick = onChoose,
+                ),
         ) {
-            IdentityRow(identity, subject, selected = isSigner)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                IdentityRow(identity, subject, selected = if (signsRequested) isSigner else null)
+                if (!signsRequested) {
+                    Text(
+                        stringResource(R.string.signs_other_algorithm, identity.algorithm.name, requested.name),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.caution,
+                    )
+                }
+            }
         }
         IconButton(onClick = onInspect, modifier = Modifier.semantics { contentDescription = details }) {
             Text("ⓘ", fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
@@ -248,7 +279,7 @@ private fun PreviewPanel(session: AuthenticationSession, request: AuthorizationR
             )
             Spacer(Modifier.weight(1f))
             Text(
-                "RS256",
+                request.signingAlgorithm.name,
                 style = MaterialTheme.typography.labelSmall.mono(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -310,7 +341,10 @@ private fun FragmentPanel(request: AuthorizationRequest) {
 }
 
 /** The public key as it travels in `sub_jwk`. */
-private fun json(jwk: RsaPublicJwk): String = """{ "kty": "${jwk.kty}", "e": "${jwk.e}", "n": "${jwk.n}" }"""
+private fun json(jwk: PublicJwk): String =
+    jwk.toJsonObject().entries.joinToString(", ", prefix = "{ ", postfix = " }") { (name, value) ->
+        "\"$name\": \"$value\""
+    }
 
 // Answer
 

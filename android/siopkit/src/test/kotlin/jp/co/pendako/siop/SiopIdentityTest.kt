@@ -36,8 +36,8 @@ class SiopIdentityStoreTest {
     @Test
     fun `an identity is a key of its own, with a subject from that key`() {
         val store = store()
-        val personal = store.createIdentity(clientId, label = "Personal")
-        val testing = store.createIdentity(clientId, label = "Testing")
+        val personal = store.createIdentity(clientId, SigningAlgorithm.RS256, label = "Personal")
+        val testing = store.createIdentity(clientId, SigningAlgorithm.RS256, label = "Testing")
 
         assertNotEquals(store.publicJwk(personal).thumbprint(), store.publicJwk(testing).thumbprint())
         assertEquals(listOf(personal.id, testing.id), store.identitiesFor(clientId).map { it.id })
@@ -46,8 +46,8 @@ class SiopIdentityStoreTest {
     @Test
     fun `the identity that answered last is offered first`() {
         val store = store()
-        store.createIdentity(clientId, label = "a")
-        val b = store.createIdentity(clientId, label = "b")
+        store.createIdentity(clientId, SigningAlgorithm.RS256, label = "a")
+        val b = store.createIdentity(clientId, SigningAlgorithm.RS256, label = "b")
 
         store.markUsed(b)
 
@@ -57,7 +57,7 @@ class SiopIdentityStoreTest {
     @Test
     fun `renaming keeps the key and so the subject`() {
         val store = store()
-        val identity = store.createIdentity(clientId, label = "before")
+        val identity = store.createIdentity(clientId, SigningAlgorithm.RS256, label = "before")
         val subject = store.publicJwk(identity).thumbprint()
 
         val renamed = store.relabel(identity, label = "after", note = "note")
@@ -69,7 +69,7 @@ class SiopIdentityStoreTest {
     @Test
     fun `deleting removes the key with the record`() {
         val store = store()
-        val identity = store.createIdentity(clientId)
+        val identity = store.createIdentity(clientId, SigningAlgorithm.RS256)
 
         store.delete(identity)
 
@@ -82,7 +82,7 @@ class SiopIdentityStoreTest {
         val keys = CountingKeys()
         val store = store(keys = keys, records = RefusingRecords())
 
-        assertFailsWith<SiopError.Storage> { store.createIdentity(clientId) }
+        assertFailsWith<SiopError.Storage> { store.createIdentity(clientId, SigningAlgorithm.RS256) }
         assertEquals(1, keys.created)
         assertTrue(keys.aliases.all { keys.key(it) == null })
     }
@@ -95,7 +95,7 @@ class SiopIdentityStoreTest {
         val records = SavesThenFails()
         val store = store(keys = keys, records = records)
 
-        assertFailsWith<SiopError.Storage> { store.createIdentity(clientId) }
+        assertFailsWith<SiopError.Storage> { store.createIdentity(clientId, SigningAlgorithm.RS256) }
 
         assertTrue(records.loadAll().isEmpty())
         assertTrue(keys.aliases.all { keys.key(it) == null })
@@ -107,7 +107,7 @@ class SiopIdentityStoreTest {
         val records = SavesThenFails(removes = false)
         val store = store(keys = keys, records = records)
 
-        assertFailsWith<SiopError.Storage> { store.createIdentity(clientId) }
+        assertFailsWith<SiopError.Storage> { store.createIdentity(clientId, SigningAlgorithm.RS256) }
 
         val left = records.loadAll().single()
         assertEquals(left.keyAlias, keys.aliases.single())
@@ -119,7 +119,7 @@ class SiopIdentityStoreTest {
     @Test
     fun `a key-per-RP key is taken over once, as already used`() {
         val keys = InMemoryIdentityKeys()
-        val perRp = keys.createKey(SiopKeyStore.alias("test", clientId))
+        val perRp = keys.createKey(SiopKeyStore.alias("test", clientId), SigningAlgorithm.RS256)
         val store = store(keys = keys, adopts = true)
 
         val first = store.identitiesFor(clientId)
@@ -134,7 +134,7 @@ class SiopIdentityStoreTest {
     @Test
     fun `a key-per-RP key is left alone unless asked for`() {
         val keys = InMemoryIdentityKeys()
-        keys.createKey(SiopKeyStore.alias("test", clientId))
+        keys.createKey(SiopKeyStore.alias("test", clientId), SigningAlgorithm.RS256)
 
         assertTrue(store(keys = keys).identitiesFor(clientId).isEmpty())
     }
@@ -142,7 +142,7 @@ class SiopIdentityStoreTest {
     @Test
     fun `a response is signed as the key it is given`() {
         val store = SiopIdentityStore.ephemeral()
-        val identity = store.createIdentity(clientId)
+        val identity = store.createIdentity(clientId, SigningAlgorithm.RS256)
         val request = AuthorizationRequest.parse(
             "openid://?response_type=id_token&scope=openid&nonce=n1&client_id=https%3A%2F%2Fclient.example.org%2Fcb"
         )
@@ -159,7 +159,8 @@ class SiopIdentityStoreTest {
         val aliases = mutableListOf<String>()
         val created get() = aliases.size
         override fun key(alias: String) = base.key(alias)
-        override fun createKey(alias: String): SiopKeyProvider = base.createKey(alias).also { aliases += alias }
+        override fun createKey(alias: String, algorithm: SigningAlgorithm): SiopKeyProvider =
+            base.createKey(alias, algorithm).also { aliases += alias }
         override fun removeKey(alias: String) = base.removeKey(alias)
     }
 

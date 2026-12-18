@@ -51,10 +51,12 @@ const pending = request.value;
 
 /// What this RP expects, as it sent it. Null throughout when this browser has
 /// no record of the request, which fails those comparisons rather than
-/// skipping them.
+/// skipping them. The algorithm is the one the request registered — RS256
+/// when it registered none — and never the one the token names
+/// (docs/decisions/0017).
 const recorded = pending
-  ? { audience: pending.audience, nonce: pending.nonce, state: pending.state ?? "" }
-  : { audience: null, nonce: null, state: null };
+  ? { audience: pending.audience, nonce: pending.nonce, state: pending.state ?? "", alg: pending.alg ?? "RS256" }
+  : { audience: null, nonce: null, state: null, alg: null };
 
 /// Each replaces one expectation, so one check can be watched failing while
 /// the token stays exactly as it came.
@@ -63,6 +65,7 @@ const SCENARIOS = {
   nonce: (expected) => ({ ...expected, nonce: `${expected.nonce}-changed` }),
   state: (expected) => ({ ...expected, state: `${expected.state}-changed` }),
   aud: (expected) => ({ ...expected, audience: "https://other.example/cb" }),
+  alg: (expected) => ({ ...expected, alg: expected.alg === "ES256" ? "RS256" : "ES256" }),
 };
 
 const scenario = $("scenario");
@@ -149,7 +152,7 @@ const kind = responseKind();
 /// the token — checked beside it, so a mismatch there hides no other check.
 async function check(expected) {
   const result = await verifySelfIssuedIDToken(fragment.get("id_token"),
-    { audience: expected.audience, nonce: expected.nonce });
+    { audience: expected.audience, nonce: expected.nonce, alg: expected.alg });
   const checks = [...result.checks, checkState(expected.state, fragment.get("state"))]
     .sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
   return { result, checks, failed: checks.filter((entry) => !entry.ok) };

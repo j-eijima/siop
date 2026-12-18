@@ -23,6 +23,9 @@ sealed interface Failure {
     /** An identity asked to answer an RP other than its own. */
     data class AnswersOnly(val clientId: String) : Failure
 
+    /** An identity asked to answer a request for an algorithm its key does not sign. */
+    data class SignsOnly(val algorithm: String, val requested: String) : Failure
+
     /** The RP's identity cannot sign, and no other is made in its place. */
     data object NoStandIn : Failure
 
@@ -58,6 +61,7 @@ fun Resources.describe(failure: Failure): String = when (failure) {
     Failure.UnreadableRecord -> getString(R.string.failure_unreadable_record)
     is Failure.Unexpected -> failure.description
     is Failure.AnswersOnly -> getString(R.string.failure_answers_only, failure.clientId)
+    is Failure.SignsOnly -> getString(R.string.failure_signs_only, failure.algorithm, failure.requested)
     Failure.NoStandIn -> getString(R.string.failure_no_stand_in)
     is Failure.CouldNotLoad -> getString(R.string.failure_could_not_load, describe(failure.cause))
     is Failure.CouldNotCreate -> getString(R.string.failure_could_not_create, describe(failure.cause))

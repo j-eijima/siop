@@ -32,6 +32,7 @@ Feature: Identity management and selection
   Scenario: Inspecting an identity
     When the user opens an identity from the list
     Then the subject identifier is shown
+    And the signing algorithm is shown
     And the public key is shown as it will appear in sub_jwk
     And the Relying Parties this identity has answered are shown
 
@@ -56,6 +57,13 @@ Feature: Identity management and selection
     Given the Relying Party has never been answered from this device
     When the user is asked whether to respond
     Then the app says that responding creates a new identity for this Relying Party
+
+  Scenario: A request for a signing algorithm an identity does not use
+    Given the Relying Party has an identity on this device that signs RS256
+    And the request registers id_token_signed_response_alg as ES256
+    When the user is asked whether to respond
+    Then the RS256 identity is shown as unable to answer this request
+    And the app says that responding creates a new identity that signs ES256
 ```
 
 ## Constraints
@@ -68,6 +76,8 @@ Feature: Identity management and selection
   identity as unusable rather than omitting it from the list.
 - If a Relying Party has an identity whose signing key cannot be read, then the SIOP app shall not
   answer that Relying Party as a new identity unless the user creates one.
+- The SIOP app shall not answer a request with an identity whose signing algorithm differs from the
+  one the request registered, RS256 when it registered none.
 
 ## Checked by test instead
 

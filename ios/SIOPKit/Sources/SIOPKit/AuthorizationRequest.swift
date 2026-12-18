@@ -13,6 +13,10 @@ public struct AuthorizationRequest: Equatable {
     public let claims: String?
     /// Raw JSON of the registration parameter, if any (Section 7.2.1).
     public let registration: String?
+    /// The algorithm the response must be signed with: what `registration`
+    /// names as `id_token_signed_response_alg`, RS256 when it names none
+    /// (docs/decisions/0017).
+    public let idTokenSigningAlgorithm: SigningAlgorithm
     /// Every query parameter as it arrived, in order, so that a screen can show
     /// what was actually sent rather than what was parsed out of it.
     public let receivedParameters: [URLQueryItem]
@@ -53,6 +57,9 @@ public struct AuthorizationRequest: Equatable {
             throw SIOPError.invalidRequest("nonce is required")
         }
 
+        let registration = params["registration"]
+        let algorithm = try Self.idTokenSigningAlgorithm(registeredIn: registration)
+
         self.responseType = responseType
         self.scope = scope
         self.clientID = clientID
@@ -60,7 +67,28 @@ public struct AuthorizationRequest: Equatable {
         self.state = params["state"]
         self.idTokenHint = params["id_token_hint"]
         self.claims = params["claims"]
-        self.registration = params["registration"]
+        self.registration = registration
+        self.idTokenSigningAlgorithm = algorithm
         self.receivedParameters = components.queryItems ?? []
+    }
+
+    /// Section 7.2.1: `registration` carries Dynamic Client Registration
+    /// metadata as a JSON object, and `id_token_signed_response_alg` in it
+    /// defaults to RS256 (Dynamic Client Registration 1.0 Section 2).
+    ///
+    /// A `registration` that is not a JSON object, or that names an algorithm
+    /// this OP does not sign with, makes the request invalid rather than being
+    /// ignored: answering anyway would hand the RP a token it said it cannot
+    /// verify.
+    static func idTokenSigningAlgorithm(registeredIn registration: String?) throws -> SigningAlgorithm {
+        guard let registration else { return .rs256 }
+        guard let metadata = (try? JSONSerialization.jsonObject(with: Data(registration.utf8))) as? [String: Any] else {
+            throw SIOPError.invalidRequest("registration must be a JSON object")
+        }
+        guard let value = metadata["id_token_signed_response_alg"] else { return .rs256 }
+        guard let name = value as? String, let algorithm = SigningAlgorithm(rawValue: name) else {
+            throw SIOPError.invalidRequest("id_token_signed_response_alg \(value) is not supported")
+        }
+        return algorithm
     }
 }

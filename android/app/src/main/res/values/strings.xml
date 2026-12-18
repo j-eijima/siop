@@ -26,6 +26,8 @@
         <item quantity="other">%d identities</item>
     </plurals>
     <string name="first_request">First request from this requester. Answering creates an identity for it alone.</string>
+    <string name="none_signs_requested">This request asks for %1$s, which none of this RP\'s identities signs. Answering creates a new identity that does.</string>
+    <string name="signs_other_algorithm">Signs %1$s — cannot answer this request, which asks for %2$s</string>
     <string name="create_identity">Create identity</string>
     <string name="names_hint">Names are labels on this device only. The RP receives the sub derived from the public key, and the same RP can be answered as another identity too.</string>
     <string name="details">Details</string>
@@ -71,7 +73,7 @@
     <string name="note">Note</string>
     <string name="note_placeholder">What it is for, for your own reference</string>
     <string name="created_for_rp">Created for this RP</string>
-    <string name="creates_key_footer">Creates an RSA key for this RP and derives the sub from its public key.</string>
+    <string name="creates_key_footer">Creates a %1$s key for this RP, signing %2$s, and derives the sub from its public key.</string>
     <string name="sub_header">sub · derived from the public key / not editable</string>
     <string name="key_unreadable_detail">Key unreadable. This identity cannot answer.</string>
     <string name="only_names_change">Only the name and note change. The public key and sub stay as they are.</string>
@@ -106,6 +108,7 @@
     <string name="failure_storage">The device\'s storage cannot be used: %1$s</string>
     <string name="failure_unreadable_record">An identity record on this device cannot be read</string>
     <string name="failure_answers_only">This identity answers only %1$s. It cannot answer another RP.</string>
+    <string name="failure_signs_only">This identity signs %1$s only. It cannot answer a request for %2$s.</string>
     <string name="failure_no_stand_in">This RP already has an identity, but its key cannot be read. No new one was made in its place.</string>
     <string name="failure_could_not_load">Could not load identities: %1$s</string>
     <string name="failure_could_not_create">Could not create the identity: %1$s</string>

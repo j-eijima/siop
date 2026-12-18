@@ -19,6 +19,8 @@
     <plurals name="identity_count">
         <item quantity="other">%d 件</item>
     </plurals>
+    <string name="none_signs_requested">この要求は %1$s を求めていますが、この RP の識別子はどれも %1$s で署名しません。応答すると、%1$s で署名する識別子を新しく作成します。</string>
+    <string name="signs_other_algorithm">%1$s で署名 — %2$s を求めるこの要求には応答できません</string>
     <string name="first_request">この要求元は初めてです。応答すると、この要求元専用の識別子を作成します。</string>
     <string name="create_identity">識別子を作成</string>
     <string name="names_hint">表示名はこの端末だけのラベルです。RP に返すのは公開鍵から導出された sub。同じ RP にも、別の識別子で応答できます。</string>
@@ -65,7 +67,7 @@
     <string name="note">メモ</string>
     <string name="note_placeholder">用途など、自分用のメモ</string>
     <string name="created_for_rp">この RP 用に作成</string>
-    <string name="creates_key_footer">この RP 用の RSA 鍵を作成し、公開鍵から sub を導出します。</string>
+    <string name="creates_key_footer">この RP 用に %2$s で署名する %1$s 鍵を作成し、公開鍵から sub を導出します。</string>
     <string name="sub_header">sub · 公開鍵から導出 / 編集不可</string>
     <string name="key_unreadable_detail">鍵を読み取れません。この識別子では応答できません。</string>
     <string name="only_names_change">表示名とメモだけを変更します。公開鍵と sub は変わりません。</string>
@@ -98,6 +100,7 @@
     <string name="failure_storage">端末の保存領域を利用できません: %1$s</string>
     <string name="failure_unreadable_record">端末にある識別子の記録を読み取れません</string>
     <string name="failure_answers_only">この識別子は %1$s 専用です。別の RP には使えません。</string>
+    <string name="failure_signs_only">この識別子は %1$s でのみ署名します。%2$s を求める要求には応答できません。</string>
     <string name="failure_no_stand_in">この RP にはすでに識別子がありますが、鍵を読み取れません。代わりの識別子は作っていません。</string>
     <string name="failure_could_not_load">識別子を読み込めませんでした: %1$s</string>
     <string name="failure_could_not_create">識別子を作成できませんでした: %1$s</string>

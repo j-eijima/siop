@@ -31,7 +31,7 @@ const verified = (ok) => ({
 
 /// Opens the result page on `hash`. Verification and the lock are each held
 /// until the test resolves them, unless `verify` answers for the verifier.
-async function page({ hash = "#id_token=token&state=s", noRecord = false, verify } = {}) {
+async function page({ hash = "#id_token=token&state=s", noRecord = false, record = {}, verify } = {}) {
   const nodes = new Map();
   function node() {
     return { value: "normal", textContent: "", listeners: {},
@@ -46,7 +46,7 @@ async function page({ hash = "#id_token=token&state=s", noRecord = false, verify
   let verifications = 0;
   const location = { hash, href: `https://rp/cb${hash}`,
     reload() { reloaded = true; } };
-  const items = new Map([[KEY, JSON.stringify({ nonce: "n", state: "s", audience: "a" })]]);
+  const items = new Map([[KEY, JSON.stringify({ nonce: "n", state: "s", audience: "a", ...record })]]);
   if (noRecord) items.clear();
   const storage = { getItem: (k) => items.get(k) ?? null, setItem: (k, v) => items.set(k, v), removeItem: (k) => items.delete(k) };
   const verification = deferred();
@@ -155,5 +155,39 @@ describe("結果ページは一度だけ判定し、あとは描き直すだけ"
     assert.equal(p.verdict(), "verdict.ambiguous");
     assert.equal(p.items.has(KEY), true);
     assert.equal(p.verifications(), 0);
+  });
+});
+
+// The token is held to the algorithm the request registered, as recorded —
+// never to the one it names (docs/decisions/0017).
+describe("結果ページは記録した署名アルゴリズムで検証する", () => {
+  it("記録のアルゴリズムを渡し、記録に無い古い形なら RS256、記録が無ければ null を渡す", async () => {
+    for (const [options, expected] of [
+      [{ record: { alg: "ES256" } }, "ES256"],
+      [{}, "RS256"],
+      [{ noRecord: true }, null],
+    ]) {
+      const algs = [];
+      const p = await page({ ...options, verify: (_token, { alg }) => { algs.push(alg); return Promise.resolve(verified(true)); } });
+      p.lock.resolve();
+      await p.run;
+      await tick();
+      assert.deepEqual(algs, [expected]);
+    }
+  });
+
+  it("もう一方のアルゴリズムを期待する照合は、記録どおりの照合とは別に行い、受け入れない", async () => {
+    const algs = [];
+    const p = await page({ record: { alg: "ES256" },
+      verify: (_token, { alg }) => { algs.push(alg); return Promise.resolve(verified(alg === "RS256")); } });
+    p.lock.resolve();
+    await p.run;
+    await tick();
+    assert.equal(p.verdict(), "verdict.failed");
+    p.choose("alg");
+    await tick();
+    assert.deepEqual(algs, ["ES256", "RS256"]);
+    assert.equal(p.verdict(), "verdict.simulated");
+    assert.equal(p.items.has(KEY), true);
   });
 });

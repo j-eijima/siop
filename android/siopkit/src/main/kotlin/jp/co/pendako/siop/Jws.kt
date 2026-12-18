@@ -7,14 +7,16 @@ import kotlinx.serialization.json.put
 
 /**
  * Minimal JWS (RFC 7515) compact serialization with RS256, the signing
- * algorithm a Self-Issued OP must support (OpenID Connect Core 1.0 Section 7.1).
+ * algorithm a Self-Issued OP must support (OpenID Connect Core 1.0 Section
+ * 7.5), or ES256, which it may also use.
  */
 internal object Jws {
     private val json = Json { encodeDefaults = true }
 
-    fun signRs256(payload: JsonObject, key: SiopKeyProvider): String {
+    /** Signs with [key], whose type decides `alg`. */
+    fun sign(payload: JsonObject, key: SiopKeyProvider): String {
         val header = buildJsonObject {
-            put("alg", "RS256")
+            put("alg", key.algorithm.name)
             put("typ", "JWT")
         }
         val signingInput = "${encode(header)}.${encode(payload)}"

@@ -31,11 +31,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import jp.co.pendako.siop.RsaPublicJwk
+import jp.co.pendako.siop.PublicJwk
+import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.SiopIdentity
 
 sealed interface EditorMode {
-    data class Create(val clientId: String) : EditorMode
+    /** An identity for [clientId] whose key signs [algorithm]: the request's, so it can answer it. */
+    data class Create(val clientId: String, val algorithm: SigningAlgorithm) : EditorMode
     data class Inspect(val identity: SiopIdentity) : EditorMode
 }
 
@@ -70,7 +72,8 @@ fun IdentityEditor(
             session.relabel(inspected, trimmedLabel, trimmedNote)
             onDismiss()
         } else {
-            session.createIdentity(clientId, trimmedLabel, trimmedNote)?.let {
+            val algorithm = (mode as EditorMode.Create).algorithm
+            session.createIdentity(clientId, algorithm, trimmedLabel, trimmedNote)?.let {
                 onCreate(it)
                 onDismiss()
             }
@@ -130,7 +133,9 @@ fun IdentityEditor(
                     } else {
                         Section(
                             header = stringResource(R.string.created_for_rp),
-                            footer = stringResource(R.string.creates_key_footer),
+                            footer = (mode as EditorMode.Create).algorithm.let {
+                                stringResource(R.string.creates_key_footer, it.keyDescription, it.name)
+                            },
                         ) {
                             SelectionContainer {
                                 Text(clientId, style = MaterialTheme.typography.bodySmall.mono())
@@ -199,7 +204,10 @@ private fun Details(session: AuthenticationSession, identity: SiopIdentity, onDe
             }
             if (showsKey) {
                 SelectionContainer {
-                    Text(explanation(jwk, stringResource(R.string.thumbprint_json)), style = MaterialTheme.typography.labelSmall.mono())
+                    Text(
+                        explanation(jwk, stringResource(R.string.thumbprint_json)),
+                        style = MaterialTheme.typography.labelSmall.mono(),
+                    )
                 }
             }
         }
@@ -225,12 +233,17 @@ private fun Section(header: String, footer: String? = null, content: @Composable
     }
 }
 
-private fun explanation(jwk: RsaPublicJwk, canonicalCaption: String): String = """
-    |sub_jwk
+/** What kind of key signs [SigningAlgorithm], as protocol vocabulary rather than words to translate. */
+val SigningAlgorithm.keyDescription: String
+    get() = when (this) {
+        SigningAlgorithm.RS256 -> "RSA-2048"
+        SigningAlgorithm.ES256 -> "EC P-256"
+    }
+
+private fun explanation(jwk: PublicJwk, canonicalCaption: String): String = """
+    |sub_jwk · ${jwk.algorithm.name} (${jwk.algorithm.keyDescription})
     |{
-    |  "kty": "${jwk.kty}",
-    |  "e": "${jwk.e}",
-    |  "n": "${jwk.n}"
+    |${jwk.toJsonObject().entries.joinToString(",\n") { (name, value) -> "  \"$name\": \"$value\"" }}
     |}
     |
     |$canonicalCaption

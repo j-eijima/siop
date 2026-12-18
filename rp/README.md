@@ -51,17 +51,27 @@ reported under "Departures from the spec" as warnings, but sending is never bloc
 a malformed request is the point, so `response_type=code` or a missing nonce can be sent as-is.
 
 Each parameter carries the section number it comes from. The ones the response will be checked
-against — `client_id`, `nonce`, `state` — are marked, and listed again as the values the RP keeps
+against — `client_id`, `nonce`, `state`, and `registration` when present — are marked, and listed again as the values the RP keeps
 for the comparison. The response side lists the received fragment parameters in the same form.
 Once a response has been accepted in another tab, the request page prepares a fresh nonce and state
 for the next request, and the result page never accepts the same nonce twice. The result page judges
 a response once, as it loads; switching language or scenario only redraws. The rule in full, and
 why it holds in the browser, is [decision 0015](../docs/decisions/0015-rp-accepts-one-response-per-request.md).
 
+### Choosing the signing algorithm
+
+The request page chooses between RS256 and ES256. ES256 is asked for in `registration`
+(Section 7.2.1), as `{"id_token_signed_response_alg":"ES256"}`, merged with anything else
+`registration` already carries; RS256 is the default, so choosing it takes the member out again.
+Typing into `registration` directly works too, and the choice follows it. The algorithm is kept
+with the other values the response is checked against, and the result page holds the token to it,
+never to the `alg` the token names. An OP answers each algorithm with an identity of its own, so
+switching gives a different `sub` ([decision 0017](../docs/decisions/0017-es256-on-request.md)).
+
 ### Watching a check fail
 
 A token cannot be changed once it has arrived, but what the RP expects can. The result page
-re-checks the same token against a different `nonce`, `state` or `aud`, so one check fails while
+re-checks the same token against a different `nonce`, `state`, `aud` or signing algorithm, so one check fails while
 every other still shows as passed. The token itself is never touched, and a check against a changed
 expectation is never an authentication, whatever it finds.
 
@@ -70,11 +80,11 @@ expectation is never an authentication, whatever it finds.
 | Check | Detail |
 |---|---|
 | JWS structure | Splits into three segments; header and payload parse as JSON |
-| alg | `RS256`, the algorithm Section 7.1 requires |
+| alg | The algorithm the request registered in `registration`, `RS256` when it registered none |
 | iss | `https://self-issued.me` |
-| sub_jwk | Carries an RSA public key |
-| sub | Equals the JWK thumbprint (RFC 7638) of `sub_jwk` |
-| signature | Verifies against the key in `sub_jwk` |
+| sub_jwk | Carries a public key of the type that algorithm signs with: RSA for RS256, EC P-256 for ES256 |
+| sub | Equals the JWK thumbprint (RFC 7638) of `sub_jwk` — over `e`, `kty`, `n` or `crv`, `kty`, `x`, `y` |
+| signature | Verifies against the key in `sub_jwk` — RSASSA-PKCS1-v1_5, or ECDSA over the 64-byte `r ‖ s` |
 | aud | Addressed to this RP's `client_id` |
 | nonce | Matches the value sent in the request |
 | state | The fragment's `state` matches the one sent — checked apart from the token, which does not carry it |
@@ -90,12 +100,19 @@ node --test
 
 Node is all that is needed; there are no dependencies.
 
-- `test/verify.test.mjs` — verifies a real ID Token signed by Swift (`ios/SIOPKit`) and committed
-  as `test/fixtures/swift-issued.json`. It also confirms that tampering, a mismatched aud, a
-  mismatched nonce, and expiry are all rejected
-- `test/cross-implementation.test.mjs` — the same checks against a token from the **current**
-  Swift build, so a stale fixture cannot hide an interoperability regression. Skipped
-  automatically where SIOPKit cannot be built
+- `test/verify.test.mjs` — verifies real ID Tokens signed by Swift (`ios/SIOPKit`) and Kotlin
+  (`android/siopkit`) and committed under `test/fixtures/`: RS256 in `*-issued.json`, ES256 in
+  `*-issued-es256.json`. It also confirms that tampering, a mismatched aud, a mismatched nonce,
+  a different algorithm than the one registered, and expiry are all rejected. An ES256 fixture
+  not yet generated is skipped
+- `test/es256.test.mjs` — ES256 tokens made in the test with Node's WebCrypto, including what no
+  implementation issues: an EC key where RS256 was registered, an RSA key where ES256 was, a curve
+  other than P-256, a signature that is not the 64-byte `r ‖ s`; and the RFC 7638 input for an EC
+  key
+- `test/cross-implementation.test.mjs` — the same checks against tokens from the **current**
+  Swift build, RS256 and ES256, so a stale fixture cannot hide an interoperability regression.
+  Skipped automatically where SIOPKit cannot be built, and the ES256 half where it does not yet
+  answer ES256
 - `test/state.test.mjs` — the `state` comparison, which happens outside the token
 - `test/pending.test.mjs` — one response, and only one, is accepted for a request, even when two
   tabs claim it at once: finding the record and removing it run under a Web Lock every tab of the
@@ -111,9 +128,10 @@ Node is all that is needed; there are no dependencies.
   cannot overwrite a newer one
 - `test/request.test.mjs` — the spec's rules on the request itself. Section 3.2.2.1 allows an
   http `redirect_uri` only to a native app, and only on the three hosts it names — `localhost`,
-  `127.0.0.1`, `[::1]`. This RP is a web page, so it reports even its own default
+  `127.0.0.1`, `[::1]`. This RP is a web page, so it reports even its own default. Also how the
+  signing algorithm is read from, and written into, `registration`
 
-Refresh the fixture with `test/fixtures/regenerate.sh` (needs Swift).
+Refresh the fixtures with `test/fixtures/regenerate.sh` (needs Swift and a JDK).
 
 The end-to-end test that includes the iOS app is
 `ios/SIOPApp/UITests/EndToEndRPTests.swift` (it needs this server running).

@@ -22,18 +22,29 @@ OpenID Connect Core 1.0 7章 Self-Issued OpenID Provider の Kotlin 実装。
 | 7.3 リクエストの解析・検証 | `AuthorizationRequest.parse` |
 | 7.4 Self-Issued ID Token の発行 | `SelfIssuedOp.respond` / `SelfIssuedIdToken` |
 | 7.5 RP 側の ID Token 検証 | `SelfIssuedIdTokenValidator` |
-| RFC 7638 JWK サムプリント(`sub` の値) | `RsaPublicJwk.thumbprint()` |
+| RFC 7638 JWK サムプリント(`sub` の値) | `PublicJwk.thumbprint()`(`RsaPublicJwk`、`EcPublicJwk`) |
+| 7.2.1 `registration` の `id_token_signed_response_alg` | `AuthorizationRequest.signingAlgorithm` |
 | pairwise な sub(7.1 `subject_types_supported`) | `SiopIdentityStore`。識別子はそれぞれ 1 つの RP 用の鍵 |
 
-- 署名は仕様必須の RS256(RSA 2048bit)
+- 署名は仕様が既定とする RS256(RSA 2048bit)。リクエストの `registration` に
+  `id_token_signed_response_alg: "ES256"` があれば、P-256 鍵による ES256
+  ([決定 0017](../docs/decisions/0017-es256-on-request.md))。それ以外のアルゴリズムや、JSON
+  オブジェクトでない `registration` は不正なリクエストになる。ES256 の署名は RFC 7518 の 64 バイトの
+  `r ‖ s` で、JCA が出す DER ではない。`SelfIssuedIdTokenValidator` はリクエストが登録した
+  アルゴリズム(登録が無ければ RS256)で検証する
 - 識別子とは、鍵とユーザーが付けた名前の組で、生涯ひとつの `client_id` に結びつく
   ([決定 0011](../docs/decisions/0011-identities-per-rp.md))。ひとつの RP に複数持てるが、
   ひとつの識別子が別の RP に応答することはないので、sub は pairwise のまま。2つの RP が同じ
   利用者だと突き合わせることはできない。`SiopIdentityStore` が記録とその裏の鍵を持つ。
   テストでは `SiopIdentityStore.ephemeral()` がどちらもメモリ上に持つ
+- 識別子ごとに署名アルゴリズムはひとつで、鍵を作ったときに決まり、そのアルゴリズムを求める
+  リクエストにだけ応答する。RP の識別子のどれもリクエストの求めるアルゴリズムで署名しない
+  ときは、一度も応答していない RP からのリクエストとして扱い、応答するとそのアルゴリズムの
+  識別子を新しく作る。この変更より前に書いた記録にはアルゴリズムが無く、RS256 とみなす。
+  RP ごとの鍵の版から引き継いだ鍵も RS256
 - 鍵を作るのは、ユーザーが RP に応答したときか識別子を作ったときだけ。リクエストが届いただけ
   では作らない。`client_id` は送信側が決められるので、表示時に作ると未応答のリクエストで
-  キーストアが埋まり、RSA 生成で画面が止まる
+  キーストアが埋まり、鍵生成で画面が止まる
 - 読めない記録は読み飛ばさず、そこで止まる。読み飛ばすとその RP が初めての相手に見え、応答すると
   別の sub になる
 - RP ごとの鍵の版(`SiopKeyStore`、`client_id` ごとに 1 つ)が作った鍵は、その RP から次に
@@ -48,8 +59,8 @@ OpenID Connect Core 1.0 7章 Self-Issued OpenID Provider の Kotlin 実装。
 ```kotlin
 val store = SiopIdentityStore.ephemeral()
 val request = AuthorizationRequest.parse(incomingOpenIdUrl)  // openid://?response_type=id_token&...
-val identity = store.identitiesFor(request.clientId).firstOrNull()
-    ?: store.createIdentity(request.clientId)                // ユーザーが同意してから
+val identity = store.identitiesFor(request.clientId).firstOrNull { it.canAnswer(request) }
+    ?: store.createIdentity(request.clientId, request.signingAlgorithm)  // ユーザーが同意してから
 val response = SelfIssuedOp.respond(request, store.keyProvider(identity))
 // response.redirectUrl を開いて RP に id_token をフラグメントで返す
 ```
@@ -62,6 +73,10 @@ val response = SelfIssuedOp.respond(request, store.keyProvider(identity))
 ```
 ./gradlew :siop-issue:run --args="openid://?response_type=id_token&client_id=...&scope=openid&nonce=n1"
 ```
+
+`registration` に従う。
+`&registration=%7B%22id_token_signed_response_alg%22%3A%22ES256%22%7D`(つまり
+`{"id_token_signed_response_alg":"ES256"}`)を付けると ES256 のトークンになる。
 
 ## 他の実装との突き合わせ
 
@@ -89,10 +104,13 @@ val response = SelfIssuedOp.respond(request, store.keyProvider(identity))
 ### 画面と流れ
 
 1. **ホーム** — 端末にある識別子を、応答する RP ごとにまとめて並べ、Discovery メタデータを示す。
-   識別子を開くと、`sub`、公開鍵、サムプリントを取る JSON を見られ、名前の変更や削除ができる
+   識別子を開くと、`sub`、署名アルゴリズム付きの公開鍵、サムプリントを取る JSON を見られ、
+   名前の変更や削除ができる
 2. **同意画面** — `openid://...` を受け取ると表示。届いたリクエストをそのまま示し、応答に使う
    識別子を選ぶか作らせ、公開鍵を含めて署名される値をすべて出どころ付きでプレビューする。
-   青はリクエストから、緑は選んだ鍵から、灰色は固定値か署名時に決まる値。SIOP は RP を
+   青はリクエストから、緑は選んだ鍵から、灰色は固定値か署名時に決まる値。この RP の識別子のうち、
+   リクエストが求めるのと別のアルゴリズムで署名するものは並ぶが選べない。応答できる識別子が
+   無ければ、承認したときに応答できる識別子を新しく作る。SIOP は RP を
    認証できないため、要求元 URL は「検証されていない」と明示している
 3. **応答** — 承認で ID Token を発行し `redirect_uri#id_token=...&state=...` を開く。
    拒否時は Section 3.1.2.6 に従い `#error=access_denied` を返す。Section 7.2 では `client_id`
@@ -100,7 +118,9 @@ val response = SelfIssuedOp.respond(request, store.keyProvider(identity))
    せず、渡せなかったと表示する
 
 鍵は Android Keystore に置く(`AndroidKeystoreIdentityKeys`)。`sub` が起動をまたいで同じになり、
-秘密鍵はキーストアの外に出ない。その横の記録 — 名前、RP、最後に応答した時刻 — は、バックアップ
+秘密鍵はキーストアの外に出ない。ES256 の鍵は、端末に StrongBox があればその中の、無ければ通常の
+キーストアの P-256 鍵。RS256 の鍵は通常のキーストアの RSA-2048 鍵。StrongBox の鍵は書き出しも
+バックアップからの復元もできないので、端末を失えば識別子も失う。その横の記録 — 名前、RP、最後に応答した時刻 — は、バックアップ
 されない場所の JSON ファイルに置く(`FileIdentityRecords`)。鍵はキーストアから出られないので、
 記録だけが復元されると、二度と応答できない識別子が並ぶことになる。アプリを消せば両方消える。
 記録は、その識別子で署名した応答がアプリを出る前にストレージへ同期する。RP が知った sub を、
@@ -123,10 +143,11 @@ adb shell am start -a android.intent.action.VIEW \
 ### テスト
 
 - `AuthenticationSessionTest`(`src/test/`)— セッションが決めることを JVM で確かめる。応答前に
-  鍵を作らない、選んだ識別子で署名する、別の RP には応答しない、識別子を読めなければ止まる
+  鍵を作らない、選んだ識別子で署名する、別の RP には応答しない、別のアルゴリズムの識別子では
+  応答しない、識別子を読めなければ止まる
 - `AuthenticationFlowTest` — 画面。端末の言語によらず英語で表示して確かめる
-- `AndroidIdentityStorageTest` — Keystore と記録ファイル。キーストアの中で署名したトークンが
-  検証を通ること、RP ごとの鍵が引き継がれることを含む
+- `AndroidIdentityStorageTest` — Keystore と記録ファイル。キーストアの中で署名した RS256 と ES256 の
+  トークンが検証を通ること、RP ごとの鍵が引き継がれることを含む
 - `EndToEndRpTest` — Chrome とテスト RP を通した往復。ホストで RP を動かし端末へ転送する必要が
   あり、無ければ自分でスキップする:
 

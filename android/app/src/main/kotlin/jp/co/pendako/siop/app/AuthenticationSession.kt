@@ -5,8 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import jp.co.pendako.siop.AuthenticationErrorResponse
 import jp.co.pendako.siop.AuthorizationRequest
-import jp.co.pendako.siop.RsaPublicJwk
+import jp.co.pendako.siop.PublicJwk
 import jp.co.pendako.siop.SelfIssuedOp
+import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.SiopIdentity
 import jp.co.pendako.siop.SiopIdentityStore
 
@@ -45,7 +46,7 @@ class AuthenticationSession(
      * The public key of each identity whose key could be read, by identity id.
      * An identity missing from here is still listed, but cannot answer.
      */
-    var publicKeys: Map<String, RsaPublicJwk> by mutableStateOf(emptyMap())
+    var publicKeys: Map<String, PublicJwk> by mutableStateOf(emptyMap())
         private set
 
     /** An identity operation that failed, to be shown and then cleared. */
@@ -63,14 +64,23 @@ class AuthenticationSession(
 
     // Identities
 
-    /** The identities that may answer [clientId], in the order to offer them. */
+    /** The identities that answer [clientId], in the order to offer them. */
     fun identitiesFor(clientId: String): List<SiopIdentity> = identities.filter { it.clientId == clientId }
+
+    /**
+     * The identities that can answer [request]: its RP's, signing the
+     * algorithm it asks for. The RP's others are shown but cannot be chosen;
+     * when there are none, the request is answered as by a new identity, as
+     * for an RP never answered (docs/decisions/0017).
+     */
+    fun identitiesAnswering(request: AuthorizationRequest): List<SiopIdentity> =
+        identities.filter { it.canAnswer(request) }
 
     fun subjectOf(identity: SiopIdentity): String? = publicKeys[identity.id]?.thumbprint()
 
     /** Makes a key, so only ever at the user's explicit request. */
-    fun createIdentity(clientId: String, label: String, note: String): SiopIdentity? = try {
-        store.createIdentity(clientId, label, note).also { refresh() }
+    fun createIdentity(clientId: String, algorithm: SigningAlgorithm, label: String, note: String): SiopIdentity? = try {
+        store.createIdentity(clientId, algorithm, label, note).also { refresh() }
     } catch (cause: Exception) {
         problem = Failure.CouldNotCreate(Failure.of(cause))
         null
@@ -158,8 +168,13 @@ class AuthenticationSession(
             enter(Phase.Failed(Failure.AnswersOnly(identity.clientId)))
             return
         }
-        if (identity == null && identitiesFor(request.clientId).isNotEmpty()) {
-            // A new identity is made only for an RP that has none. One whose
+        if (identity != null && identity.algorithm != request.signingAlgorithm) {
+            // The RP asked for one algorithm and may check no other.
+            enter(Phase.Failed(Failure.SignsOnly(identity.algorithm.name, request.signingAlgorithm.name)))
+            return
+        }
+        if (identity == null && identitiesAnswering(request).isNotEmpty()) {
+            // A new identity is made only when none can answer. One whose
             // identity exists but cannot sign right now gets no stand-in:
             // that would answer as someone else.
             enter(Phase.Failed(Failure.NoStandIn))
@@ -168,7 +183,7 @@ class AuthenticationSession(
         val redirectUrl = try {
             // The record is durable before the response is built, so the
             // subject an RP is about to learn is never one this device forgets.
-            val signer = identity?.let(::current) ?: store.createIdentity(request.clientId)
+            val signer = identity?.let(::current) ?: store.createIdentity(request.clientId, request.signingAlgorithm)
             val response = SelfIssuedOp.respond(request, store.keyProvider(signer))
             runCatching { store.markUsed(signer) }
             refresh()

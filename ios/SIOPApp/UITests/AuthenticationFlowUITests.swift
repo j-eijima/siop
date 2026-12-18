@@ -243,6 +243,28 @@ final class AuthenticationFlowUITests: XCTestCase {
         XCTAssertTrue(text(containing: "First request from this requester", in: app).waitForExistence(timeout: 10), "削除した識別子が残っている")
     }
 
+    /// An RP with only an RS256 identity that registers ES256 is answered as
+    /// one never answered: the RS256 identity is shown but cannot be chosen,
+    /// and answering makes an identity that signs ES256 (docs/decisions/0017).
+    func testAnRS256IdentityCannotAnswerARequestForES256() {
+        let (first, clientID) = launchForFreshRP()
+        XCTAssertTrue(first.buttons["approve"].waitForExistence(timeout: 20))
+        first.buttons["approve"].tap()
+        XCTAssertTrue(first.staticTexts["ID Token returned"].waitForExistence(timeout: 20))
+
+        let encoded = clientID.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        let registration = "%7B%22id_token_signed_response_alg%22%3A%22ES256%22%7D"
+        let app = launch(query: "response_type=id_token&scope=openid&nonce=n1&client_id=\(encoded)&registration=\(registration)")
+
+        XCTAssertTrue(app.staticTexts["no-identity-for-algorithm"].waitForExistence(timeout: 20), "新しく ES256 の識別子を作ると言っていない")
+        XCTAssertTrue(text(containing: "Signs RS256. Cannot answer this request", in: app).exists, "RS256 の識別子が応答できないと示していない")
+        XCTAssertTrue(subjectShown(in: app).isEmpty, "応答前に ES256 の識別子を作っている")
+        attachScreenshot(app, named: "es256-no-matching-identity")
+
+        app.buttons["approve"].tap()
+        XCTAssertTrue(app.staticTexts["ID Token returned"].waitForExistence(timeout: 20))
+    }
+
     func testUnsupportedResponseTypeIsRejected() {
         // Section 7.1: a Self-Issued OP supports only response_type=id_token.
         let app = launch(query: "response_type=code&client_id=https%3A%2F%2Fclient.example.org%2Fcb&scope=openid&nonce=n1")

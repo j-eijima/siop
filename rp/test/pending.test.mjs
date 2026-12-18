@@ -138,6 +138,25 @@ describe("待っているリクエストの受け入れ", () => {
   it("記録した値をそのまま返す", () => {
     assert.equal(pendingRequest(withRecord("n1"), KEY, new Locks()).value.nonce, "n1");
   });
+
+  // The algorithm the request registered is part of the request as recorded:
+  // the result page verifies against it, never against what the token says.
+  it("登録した署名アルゴリズムを記録のまま返し、記録が無い古い形ならアルゴリズムは持たない", () => {
+    const storage = new Storage();
+    storage.setItem(KEY, JSON.stringify({ nonce: "n1", audience: "https://rp.example/cb", alg: "ES256" }));
+    assert.equal(pendingRequest(storage, KEY, new Locks()).value.alg, "ES256");
+    assert.equal(pendingRequest(withRecord(), KEY, new Locks()).value.alg, undefined);
+  });
+
+  it("署名アルゴリズムが文字列でない記録は読まない", () => {
+    for (const alg of ["", 256, null, ["ES256"]]) {
+      const storage = new Storage();
+      storage.setItem(KEY, JSON.stringify({ nonce: "n1", audience: "https://rp.example/cb", alg }));
+      const request = pendingRequest(storage, KEY, new Locks());
+      assert.equal(request.value, null);
+      assert.equal(request.failure, "unavailable");
+    }
+  });
 });
 
 const SPENT = "siop-rp.spent-nonces";

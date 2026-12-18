@@ -9,8 +9,9 @@ package jp.co.pendako.siop
  */
 class SelfIssuedOp(private val keyStore: SiopKeyStore) {
 
-    /** The identifier this device presents to [clientId]. */
-    fun subject(clientId: String): String = keyStore.subject(clientId)
+    /** The identifier this device presents to [clientId] when asked for [algorithm]. */
+    fun subject(clientId: String, algorithm: SigningAlgorithm = SigningAlgorithm.DEFAULT): String =
+        keyStore.subject(clientId, algorithm)
 
     /** Parses a request URL and produces the response for the RP (Section 7.4). */
     fun handle(
@@ -22,12 +23,14 @@ class SelfIssuedOp(private val keyStore: SiopKeyStore) {
     fun respond(
         request: AuthorizationRequest,
         nowEpochSeconds: Long = System.currentTimeMillis() / 1000,
-    ): AuthenticationResponse = respond(request, keyStore.keyProvider(request.clientId), nowEpochSeconds)
+    ): AuthenticationResponse =
+        respond(request, keyStore.keyProvider(request.clientId, request.signingAlgorithm), nowEpochSeconds)
 
     companion object {
         /**
          * Issues for an already-parsed request, signed with [key] — the key of
-         * the identity the user chose to answer as.
+         * the identity the user chose to answer as. A key that does not sign
+         * the algorithm the request asked for is refused.
          */
         fun respond(
             request: AuthorizationRequest,

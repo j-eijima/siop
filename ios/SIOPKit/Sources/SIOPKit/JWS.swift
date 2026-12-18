@@ -1,10 +1,11 @@
 import Foundation
 
-/// Minimal JWS (RFC 7515) compact serialization with RS256, the mandatory
-/// signing algorithm for Self-Issued OPs (OpenID Connect Core 1.0 Section 7.1).
+/// Minimal JWS (RFC 7515) compact serialization, RS256 or ES256 (OpenID
+/// Connect Core 1.0 Section 7.5).
 enum JWS {
-    static func signRS256(payload: [String: Any], key: SIOPKeyProvider) throws -> String {
-        let header = try encodeSegment(["alg": "RS256", "typ": "JWT"])
+    /// The `alg` header is the key's: a key signs exactly one algorithm.
+    static func sign(payload: [String: Any], key: SIOPKeyProvider) throws -> String {
+        let header = try encodeSegment(["alg": key.algorithm.rawValue, "typ": "JWT"])
         let body = try encodeSegment(payload)
         let signingInput = "\(header).\(body)"
         let signature = try key.sign(Data(signingInput.utf8))

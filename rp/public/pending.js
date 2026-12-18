@@ -41,7 +41,10 @@ export function pendingRequest(storage, key, locks) {
     value = JSON.parse(record ?? "null");
     if (value !== null && (typeof value.nonce !== "string" || !value.nonce ||
         typeof value.audience !== "string" || !value.audience ||
-        (value.state !== undefined && typeof value.state !== "string"))) throw new Error();
+        (value.state !== undefined && typeof value.state !== "string") ||
+        // The algorithm the request registered. A record written before
+        // there was a choice has none, and was RS256.
+        (value.alg !== undefined && (typeof value.alg !== "string" || !value.alg)))) throw new Error();
     if (value?.requestURL !== undefined) {
       if (typeof value.requestURL !== "string") throw new Error();
       new URL(value.requestURL);

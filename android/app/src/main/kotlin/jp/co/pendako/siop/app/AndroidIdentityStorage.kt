@@ -1,7 +1,9 @@
 package jp.co.pendako.siop.app
 
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.security.keystore.StrongBoxUnavailableException
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -12,8 +14,9 @@ import java.security.GeneralSecurityException
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.ProviderException
-import java.security.interfaces.RSAPublicKey
+import java.security.spec.ECGenParameterSpec
 import jp.co.pendako.siop.KeyPairProvider
+import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.SiopError
 import jp.co.pendako.siop.SiopIdentity
 import jp.co.pendako.siop.SiopIdentityKeys
@@ -24,6 +27,10 @@ import jp.co.pendako.siop.SiopKeyProvider
 /**
  * Private keys in the Android Keystore, by alias. They never leave it:
  * signing happens inside the keystore.
+ *
+ * An ES256 key is a P-256 key in StrongBox where the device has one, and in
+ * the ordinary keystore otherwise. RS256 keys stay in the ordinary keystore:
+ * StrongBox makes RSA keys on few devices (docs/decisions/0017).
  */
 class AndroidKeystoreIdentityKeys : SiopIdentityKeys {
 
@@ -31,20 +38,48 @@ class AndroidKeystoreIdentityKeys : SiopIdentityKeys {
         val entry = keyStore().getEntry(alias, null) ?: return@guarded null
         val signing = entry as? KeyStore.PrivateKeyEntry
             ?: throw SiopError.InvalidKey("$alias is not a signing key")
-        KeyPairProvider(signing.privateKey, signing.certificate.publicKey as RSAPublicKey)
+        // RSA or EC: the public key's type says which algorithm it signs.
+        KeyPairProvider(signing.privateKey, signing.certificate.publicKey)
     }
 
-    override fun createKey(alias: String): SiopKeyProvider = guarded {
-        val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, PROVIDER)
-        generator.initialize(
-            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
-                .setKeySize(2048)
-                .setDigests(KeyProperties.DIGEST_SHA256)
-                .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
-                .build()
-        )
+    override fun createKey(alias: String, algorithm: SigningAlgorithm): SiopKeyProvider = guarded {
+        when (algorithm) {
+            SigningAlgorithm.RS256 -> generate(KeyProperties.KEY_ALGORITHM_RSA, rsaSpec(alias))
+            SigningAlgorithm.ES256 -> generateEc(alias)
+        }
+    }
+
+    private fun rsaSpec(alias: String): KeyGenParameterSpec =
+        KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+            .setKeySize(2048)
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
+            .build()
+
+    private fun ecSpec(alias: String, strongBox: Boolean): KeyGenParameterSpec =
+        KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .apply { if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setIsStrongBoxBacked(true) }
+            .build()
+
+    /** In StrongBox when the device has one; a device without says so only by refusing. */
+    private fun generateEc(alias: String): SiopKeyProvider {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                return generate(KeyProperties.KEY_ALGORITHM_EC, ecSpec(alias, strongBox = true))
+            } catch (unavailable: StrongBoxUnavailableException) {
+                // Falls through to the ordinary keystore.
+            }
+        }
+        return generate(KeyProperties.KEY_ALGORITHM_EC, ecSpec(alias, strongBox = false))
+    }
+
+    private fun generate(keyAlgorithm: String, spec: KeyGenParameterSpec): SiopKeyProvider {
+        val generator = KeyPairGenerator.getInstance(keyAlgorithm, PROVIDER)
+        generator.initialize(spec)
         val pair = generator.generateKeyPair()
-        KeyPairProvider(pair.private, pair.public as RSAPublicKey)
+        return KeyPairProvider(pair.private, pair.public)
     }
 
     override fun removeKey(alias: String) = guarded { keyStore().deleteEntry(alias) }

@@ -107,6 +107,44 @@ class CrossImplementationTest {
         assertEquals("token expired", error.reason)
     }
 
+    private val es256Fixture: JsonObject = Json.parseToJsonElement(
+        checkNotNull(javaClass.getResourceAsStream("/swift-issued-es256.json")) {
+            "swift-issued-es256.json is missing from the test resources"
+        }.reader().readText()
+    ) as JsonObject
+
+    @Test
+    fun `an ES256 token signed by Swift passes when ES256 was registered`() {
+        val token = es256Fixture.string("id_token")
+        val payload = SelfIssuedIdTokenValidator.validate(
+            idToken = token,
+            expectedAudience = audience,
+            expectedNonce = nonce,
+            expectedAlgorithm = SigningAlgorithm.ES256,
+            nowEpochSeconds = claimsOf(token).string("iat").toLong() + 1,
+        )
+        assertEquals(es256Fixture.string("sub"), payload.string("sub"))
+    }
+
+    @Test
+    fun `both implementations derive the same thumbprint from an EC sub_jwk`() {
+        val subJwk = claimsOf(es256Fixture.string("id_token"))["sub_jwk"] as JsonObject
+        val jwk = EcPublicJwk(x = subJwk.string("x"), y = subJwk.string("y"))
+        assertEquals(es256Fixture.string("sub"), jwk.thumbprint())
+    }
+
+    @Test
+    fun `an ES256 token signed by Swift is rejected when RS256 was expected`() {
+        val token = es256Fixture.string("id_token")
+        assertFailsWith<SiopError.InvalidToken> {
+            SelfIssuedIdTokenValidator.validate(
+                idToken = token,
+                expectedAudience = audience,
+                nowEpochSeconds = claimsOf(token).string("iat").toLong() + 1,
+            )
+        }
+    }
+
     private fun claimsOf(token: String): JsonObject =
         Json.parseToJsonElement(String(Base64Url.decode(token.split(".")[1]))) as JsonObject
 

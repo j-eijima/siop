@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import jp.co.pendako.siop.SelfIssuedIdToken
+import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.SiopIdentity
 
 /**
@@ -98,7 +99,7 @@ fun HomeScreen(session: AuthenticationSession) {
                     ParameterRow("authorization_endpoint", "openid:")
                     ParameterRow("response_types", "id_token")
                     ParameterRow("subject_types", "pairwise")
-                    ParameterRow("alg", "RS256")
+                    ParameterRow("alg", SigningAlgorithm.entries.joinToString(" ") { it.name })
                     Text(
                         stringResource(R.string.home_metadata_footer),
                         style = MaterialTheme.typography.bodySmall,

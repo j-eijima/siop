@@ -5,8 +5,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.UUID
 import jp.co.pendako.siop.AuthorizationRequest
+import jp.co.pendako.siop.EcPublicJwk
 import jp.co.pendako.siop.SelfIssuedIdTokenValidator
 import jp.co.pendako.siop.SelfIssuedOp
+import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.SiopError
 import jp.co.pendako.siop.SiopIdentityStore
 import jp.co.pendako.siop.SiopKeyStore
@@ -46,7 +48,7 @@ class AndroidIdentityStorageTest {
 
     @Test
     fun anIdentityOutlivesTheStoreThatMadeItAndDeletingTakesItsKey() {
-        val created = store().createIdentity(clientId, "Personal", "")
+        val created = store().createIdentity(clientId, SigningAlgorithm.RS256, "Personal", "")
         val subject = store().publicJwk(created).thumbprint()
 
         val reopened = store()
@@ -61,7 +63,7 @@ class AndroidIdentityStorageTest {
 
     @Test
     fun aKeystoreKeySignsATokenTheVerifierAccepts() {
-        val identity = store().createIdentity(clientId)
+        val identity = store().createIdentity(clientId, SigningAlgorithm.RS256)
         val request = AuthorizationRequest.parse(
             "openid://?response_type=id_token&scope=openid&nonce=n1&client_id=https%3A%2F%2Fclient.example.org%2Fcb"
         )
@@ -72,11 +74,29 @@ class AndroidIdentityStorageTest {
         assertEquals(store().publicJwk(identity).thumbprint(), claims.getValue("sub").jsonPrimitive.content)
     }
 
+    /** A P-256 key, in StrongBox where there is one, signs the 64-byte r ‖ s the verifier expects. */
+    @Test
+    fun aKeystoreP256KeySignsAnEs256TokenTheVerifierAccepts() {
+        val identity = store().createIdentity(clientId, SigningAlgorithm.ES256)
+        val request = AuthorizationRequest.parse(
+            "openid://?response_type=id_token&scope=openid&nonce=n1&client_id=https%3A%2F%2Fclient.example.org%2Fcb" +
+                "&registration=%7B%22id_token_signed_response_alg%22%3A%22ES256%22%7D"
+        )
+
+        // Read back from the keystore, as on a later launch: the key's type says ES256.
+        val key = store().keyProvider(identity)
+        assertTrue(key.publicJwk() is EcPublicJwk)
+        val response = SelfIssuedOp.respond(request, key)
+        val claims = SelfIssuedIdTokenValidator.validate(response.idToken, clientId, "n1", SigningAlgorithm.ES256)
+
+        assertEquals(store().publicJwk(identity).thumbprint(), claims.getValue("sub").jsonPrimitive.content)
+    }
+
     // The key-per-RP version kept one key per RP under an alias derived from
     // the client_id (docs/decisions/0003). The RP knows the subject it makes.
     @Test
     fun aKeyFromTheKeyPerRpVersionIsTakenOverWhenItsRpAsks() {
-        val earlier = keys.createKey(SiopKeyStore.alias(prefix, clientId))
+        val earlier = keys.createKey(SiopKeyStore.alias(prefix, clientId), SigningAlgorithm.RS256)
 
         val adopted = store(adopts = true).identitiesFor(clientId).single()
 
@@ -87,7 +107,7 @@ class AndroidIdentityStorageTest {
     /** All a crash in the middle of a save can leave is the partial file, which is never read. */
     @Test
     fun aSaveCutShortLeavesTheRecordsReadable() {
-        val identity = store().createIdentity(clientId, "Kept", "")
+        val identity = store().createIdentity(clientId, SigningAlgorithm.RS256, "Kept", "")
         File(directory, "${identity.id}.json.partial").writeText("{ half a rec")
 
         assertEquals(listOf(identity), store().allIdentities())
@@ -95,7 +115,7 @@ class AndroidIdentityStorageTest {
 
     @Test
     fun aRecordThatDoesNotDecodeStopsEverything() {
-        store().createIdentity(clientId, "Readable", "")
+        store().createIdentity(clientId, SigningAlgorithm.RS256, "Readable", "")
         File(directory, "broken.json").writeText("{ not a record")
 
         try {

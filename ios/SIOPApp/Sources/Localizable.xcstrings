@@ -269,12 +269,22 @@
         }
       }
     },
-    "Creates an RSA key for this RP and derives the sub from its public key." : {
+    "Creates a P-256 key that signs ES256 for this RP, in the Secure Enclave when the device has one, and derives the sub from its public key." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この RP 用の RSA 鍵を作成し、公開鍵から sub を導出します。"
+            "value" : "この RP 用に ES256 で署名する P-256 鍵を、端末に Secure Enclave があればその中に作成し、公開鍵から sub を導出します。"
+          }
+        }
+      }
+    },
+    "Creates an RSA key that signs RS256 for this RP, and derives the sub from its public key." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この RP 用に RS256 で署名する RSA 鍵を作成し、公開鍵から sub を導出します。"
           }
         }
       }
@@ -395,6 +405,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "署名時に確定 / 発行から %lld 分"
+          }
+        }
+      }
+    },
+    "Fixed when the key was made. This identity answers only requests for this algorithm." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "鍵を作成したときに決まります。この識別子は、このアルゴリズムを求めるリクエストにだけ応答します。"
           }
         }
       }
@@ -789,6 +809,16 @@
         }
       }
     },
+    "Signs %@. Cannot answer this request, which asks for %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "署名は %1$@。%2$@ を求めるこのリクエストには応答できません。"
+          }
+        }
+      }
+    },
     "Something went wrong" : {
       "localizations" : {
         "ja" : {
@@ -849,6 +879,16 @@
         }
       }
     },
+    "The key signs %@, and the request asks for %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "鍵の署名は %1$@ で、リクエストが求めているのは %2$@ です"
+          }
+        }
+      }
+    },
     "The signing key is deleted too. Unless the key is restored from a backup, this sub can never answer again. This does not delete the account the RP holds." : {
       "localizations" : {
         "ja" : {
@@ -865,6 +905,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "この識別子は %@ 専用です。別の RP には使えません。"
+          }
+        }
+      }
+    },
+    "This identity signs %@, and this request asks for %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この識別子の署名は %1$@ で、このリクエストが求めているのは %2$@ です。"
+          }
+        }
+      }
+    },
+    "This request asks for %@, and none of this RP's identities signs it. Answering creates a new identity that signs %@." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリクエストは %1$@ を求めていますが、この RP の識別子に %1$@ で署名するものはありません。応答すると %2$@ で署名する識別子を新しく作成します。"
           }
         }
       }

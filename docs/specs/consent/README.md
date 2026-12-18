@@ -26,6 +26,7 @@ Feature: Consent and the response preview
     Then the client_id that sent the request is shown as it arrived
     And the redirect URI the response will be sent to is shown
     And the subject identifier that will appear in sub is shown
+    And the signing algorithm that will appear in alg is shown
     And the public key that will travel as sub_jwk is shown
 
   Scenario: A Relying Party that has not been answered before

@@ -6,7 +6,7 @@
 // build is `cross-implementation.test.mjs`.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { describe, it } from "node:test";
@@ -15,18 +15,30 @@ import { jwkThumbprint, verifySelfIssuedIDToken } from "../public/siop-verify.js
 import { AUDIENCE, NONCE, checkFor, describeIssuedToken } from "./shared.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const fixture = (name) => JSON.parse(readFileSync(resolve(here, `fixtures/${name}`), "utf8"));
+const fixturePath = (name) => resolve(here, `fixtures/${name}`);
+const fixture = (name) => JSON.parse(readFileSync(fixturePath(name), "utf8"));
 
 // Every implementation that issues tokens is checked here, so that none is
-// only ever verified by itself.
-for (const [implementation, file] of [
-  ["Swift (ios/SIOPKit)", "swift-issued.json"],
-  ["Kotlin (android/siopkit)", "kotlin-issued.json"],
+// only ever verified by itself. The ES256 fixtures answer a request that
+// registered ES256 (docs/decisions/0017); until an implementation's
+// siop-issue can make one, its fixture is absent and the suite is skipped.
+for (const [implementation, file, alg] of [
+  ["Swift (ios/SIOPKit)", "swift-issued.json", "RS256"],
+  ["Kotlin (android/siopkit)", "kotlin-issued.json", "RS256"],
+  ["Swift (ios/SIOPKit)", "swift-issued-es256.json", "ES256"],
+  ["Kotlin (android/siopkit)", "kotlin-issued-es256.json", "ES256"],
 ]) {
-  describeIssuedToken(`${implementation} が署名した ID Token (フィクスチャ)`, async () => {
+  const title = `${implementation} が ${alg} で署名した ID Token (フィクスチャ)`;
+  if (!existsSync(fixturePath(file))) {
+    describe(title, { skip: `test/fixtures/${file} がありません。test/fixtures/regenerate.sh で作ってください` }, () => {
+      it("skipped", () => {});
+    });
+    continue;
+  }
+  describeIssuedToken(title, async () => {
     const issued = fixture(file);
     return { idToken: issued.id_token, expectedSubject: issued.sub };
-  });
+  }, { alg });
 }
 
 describe("形式が壊れたトークン", () => {

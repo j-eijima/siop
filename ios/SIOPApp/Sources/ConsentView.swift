@@ -19,22 +19,34 @@ struct ConsentView: View {
     @State private var editor: IdentityEditor.Mode?
     @State private var showsWholeKey = false
 
+    /// Every identity of this RP, shown whether or not it can answer.
     private var candidates: [SIOPIdentity] {
         session.identities(for: request.clientID)
+    }
+
+    /// Those that sign the algorithm this request registered. The rest are
+    /// shown but cannot be chosen (docs/decisions/0017).
+    private var answering: [SIOPIdentity] {
+        candidates.filter { $0.canAnswer(request) }
+    }
+
+    private var algorithm: String {
+        request.idTokenSigningAlgorithm.rawValue
     }
 
     /// The identity the response will be signed as: the one the user picked,
     /// or else the first that can sign. Nil means a new one will be made.
     private var signer: SIOPIdentity? {
-        let usable = candidates.filter { session.subject(of: $0) != nil }
+        let usable = answering.filter { session.subject(of: $0) != nil }
         return usable.first { $0.id == chosenID } ?? usable.first
     }
 
-    /// This RP has identities but none can sign. A new one is not made in
-    /// their place, since that would answer as someone else; the user can
-    /// still create one on purpose.
+    /// This RP has identities that could answer but none can sign. A new one
+    /// is not made in their place, since that would answer as someone else;
+    /// the user can still create one on purpose. Identities of another
+    /// algorithm do not count: they could not answer even if readable.
     private var blocked: Bool {
-        signer == nil && !candidates.isEmpty
+        signer == nil && !answering.isEmpty
     }
 
     var body: some View {
@@ -94,12 +106,19 @@ struct ConsentView: View {
                 Text("First request from this requester. Answering creates an identity for it alone.")
                     .font(.callout)
             } else {
+                if answering.isEmpty {
+                    // Treated as an RP never answered: the identities it has
+                    // cannot sign what it asked for.
+                    Text("This request asks for \(algorithm), and none of this RP's identities signs it. Answering creates a new identity that signs \(algorithm).")
+                        .font(.callout)
+                        .accessibilityIdentifier("no-identity-for-algorithm")
+                }
                 ForEach(candidates) { identity in
                     identityChoice(identity)
                 }
             }
             Button {
-                editor = .create(clientID: request.clientID)
+                editor = .create(clientID: request.clientID, algorithm: request.idTokenSigningAlgorithm)
             } label: {
                 Label("Create identity", systemImage: "plus")
             }
@@ -113,14 +132,23 @@ struct ConsentView: View {
     private func identityChoice(_ identity: SIOPIdentity) -> some View {
         let subject = session.subject(of: identity)
         let isSigner = identity.id == signer?.id
+        let matches = identity.canAnswer(request)
         return HStack(spacing: 12) {
             Button {
                 chosenID = identity.id
             } label: {
-                IdentityRow(identity: identity, subject: subject, selected: isSigner)
+                VStack(alignment: .leading, spacing: 6) {
+                    IdentityRow(identity: identity, subject: subject, selected: matches ? isSigner : nil)
+                    if !matches {
+                        Text("Signs \(identity.algorithm.rawValue). Cannot answer this request, which asks for \(algorithm).")
+                            .font(.caption)
+                            .foregroundStyle(Palette.danger)
+                    }
+                }
+                .opacity(matches ? 1 : 0.6)
             }
             .buttonStyle(.plain)
-            .disabled(subject == nil)
+            .disabled(subject == nil || !matches)
 
             Button {
                 editor = .inspect(identity)
@@ -157,7 +185,9 @@ struct ConsentView: View {
             HStack {
                 Text("ID Token · what will be signed").font(.caption.weight(.semibold))
                 Spacer()
-                Text(verbatim: "RS256").font(.caption.monospaced()).foregroundStyle(.secondary)
+                // Not the key's but the request's: whichever identity signs,
+                // it signs what the RP registered.
+                Text(verbatim: algorithm).font(.caption.monospaced()).foregroundStyle(.secondary)
             }
             ClaimRow(name: "iss", value: SelfIssuedIDToken.issuer, origin: "Fixed", source: .fixed)
             ClaimRow(name: "aud", value: request.clientID, origin: "From client_id", source: .request)
@@ -214,8 +244,8 @@ struct ConsentView: View {
     }
 
     /// The public key as it travels in `sub_jwk`.
-    private static func json(_ jwk: RSAPublicJWK) -> String {
-        "{ \"kty\": \"\(jwk.kty)\", \"e\": \"\(jwk.e)\", \"n\": \"\(jwk.n)\" }"
+    private static func json(_ jwk: PublicJWK) -> String {
+        "{ " + jwk.displayMembers.map { "\"\($0.name)\": \"\($0.value)\"" }.joined(separator: ", ") + " }"
     }
 
     // MARK: - Answer

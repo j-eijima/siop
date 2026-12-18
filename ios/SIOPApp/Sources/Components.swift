@@ -243,6 +243,14 @@ extension SIOPIdentity {
     }
 }
 
+extension PublicJWK {
+    /// The members as a screen shows them: `kty` first, as a reader looks for
+    /// it, then the rest in the order the thumbprint takes them.
+    var displayMembers: [(name: String, value: String)] {
+        members.filter { $0.name == "kty" } + members.filter { $0.name != "kty" }
+    }
+}
+
 /// Shows an identity operation that failed. Attached both to the root and to
 /// the editor sheet, since an alert cannot appear beneath a sheet.
 struct ReportsProblems: ViewModifier {

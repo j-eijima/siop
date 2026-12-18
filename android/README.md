@@ -23,18 +23,29 @@ builds and its tests run without the Android SDK.
 | 7.3 Parsing and validating the request | `AuthorizationRequest.parse` |
 | 7.4 Issuing the Self-Issued ID Token | `SelfIssuedOp.respond` / `SelfIssuedIdToken` |
 | 7.5 RP-side ID Token validation | `SelfIssuedIdTokenValidator` |
-| RFC 7638 JWK thumbprint (the `sub` value) | `RsaPublicJwk.thumbprint()` |
+| RFC 7638 JWK thumbprint (the `sub` value) | `PublicJwk.thumbprint()` (`RsaPublicJwk`, `EcPublicJwk`) |
+| 7.2.1 `registration`: `id_token_signed_response_alg` | `AuthorizationRequest.signingAlgorithm` |
 | Pairwise subjects (7.1 `subject_types_supported`) | `SiopIdentityStore`: each identity is a key for one RP |
 
-- Signing is RS256 with a 2048-bit RSA key, which the spec requires
+- Signing is RS256 with a 2048-bit RSA key, the default the spec sets, or ES256 with a P-256 key
+  when the request's `registration` carries `id_token_signed_response_alg: "ES256"`
+  ([decision 0017](../docs/decisions/0017-es256-on-request.md)). Any other algorithm, or a
+  `registration` that is not a JSON object, makes the request invalid. An ES256 signature is the
+  64-byte `r ‖ s` of RFC 7518, not the DER that JCA produces. `SelfIssuedIdTokenValidator` checks the
+  algorithm the request registered, RS256 when it registered none
 - An identity is a key plus the names the user gives it, bound to one `client_id` for its whole
   life ([decision 0011](../docs/decisions/0011-identities-per-rp.md)). An RP may have several, but
   no identity answers a second RP, so the subject stays pairwise: two RPs cannot tell they are
   talking to the same person. `SiopIdentityStore` keeps the records and the keys behind them;
   `SiopIdentityStore.ephemeral()` keeps both in memory for tests
+- Each identity signs with one algorithm, fixed when its key is made, and answers only requests
+  that ask for it. When none of an RP's identities signs the algorithm a request asks for, the
+  request is treated as one from an RP never answered: responding creates a new identity that
+  does. Records written before this have no algorithm and are RS256, as are keys taken over from
+  the key-per-RP version
 - A key is created when the user answers an RP or creates an identity, never when a request merely
   arrives. `client_id` comes from whoever sent the request, so allocating on display would let
-  unanswered requests fill the keystore and stall on RSA generation
+  unanswered requests fill the keystore and stall on key generation
 - A record that cannot be read stops everything rather than being skipped: dropping it would make
   its RP look new, and answering that RP would make a different subject
 - Keys the key-per-RP version made (`SiopKeyStore`, one per `client_id`) are taken over as
@@ -49,8 +60,8 @@ builds and its tests run without the Android SDK.
 ```kotlin
 val store = SiopIdentityStore.ephemeral()
 val request = AuthorizationRequest.parse(incomingOpenIdUrl)  // openid://?response_type=id_token&...
-val identity = store.identitiesFor(request.clientId).firstOrNull()
-    ?: store.createIdentity(request.clientId)                // only once the user has agreed
+val identity = store.identitiesFor(request.clientId).firstOrNull { it.canAnswer(request) }
+    ?: store.createIdentity(request.clientId, request.signingAlgorithm)  // only once the user has agreed
 val response = SelfIssuedOp.respond(request, store.keyProvider(identity))
 // Open response.redirectUrl to hand the id_token back to the RP in the fragment
 ```
@@ -63,6 +74,10 @@ implementation's output can be fed to the other's verifier.
 ```
 ./gradlew :siop-issue:run --args="openid://?response_type=id_token&client_id=...&scope=openid&nonce=n1"
 ```
+
+It honours `registration`: adding
+`&registration=%7B%22id_token_signed_response_alg%22%3A%22ES256%22%7D` (that is,
+`{"id_token_signed_response_alg":"ES256"}`) yields an ES256 token.
 
 ## How this is checked against the other implementations
 
@@ -91,20 +106,25 @@ A Compose app that receives the `openid:` authorization endpoint, laid out as th
 ### Screens and flow
 
 1. **Home** — every identity on the device, grouped by the RP it answers, and the Discovery
-   metadata. Opening an identity shows its `sub`, its public key and the JSON its thumbprint is
-   taken over, and lets it be renamed or deleted
+   metadata. Opening an identity shows its `sub`, its public key with the algorithm it signs, and
+   the JSON its thumbprint is taken over, and lets it be renamed or deleted
 2. **Consent** — shown on receiving `openid://...`. It shows the request as it arrived, lets the
    user choose or create the identity to answer as, and previews every value that will be signed,
    public key included, each marked with where it comes from: blue from the request, green from
-   the chosen key, grey fixed or decided at signing. A SIOP cannot authenticate the RP, so the
-   requester's URL is labelled unverified rather than dressed up as a trusted identity
+   the chosen key, grey fixed or decided at signing. Identities of this RP that sign another
+   algorithm than the request asks for are listed but cannot be chosen; when none can answer,
+   approving makes a new one that does. A SIOP cannot authenticate the RP, so the requester's URL
+   is labelled unverified rather than dressed up as a trusted identity
 3. **Response** — approving issues an ID Token and opens `redirect_uri#id_token=...&state=...`.
    Declining returns `#error=access_denied`, as Section 3.1.2.6 prescribes. Section 7.2 lets
    `client_id` name any URI, so the redirect can be one no installed app opens; that is reported
    rather than counted as delivered
 
 Keys live in the Android Keystore (`AndroidKeystoreIdentityKeys`), so a `sub` is the same on every
-launch and the private key never leaves the keystore. The records beside them — names, RP, when
+launch and the private key never leaves the keystore. An ES256 key is a P-256 key in StrongBox when
+the device has one, and in the ordinary keystore otherwise; an RS256 key is RSA-2048 in the
+ordinary keystore. A key in StrongBox cannot be exported or restored, so losing the device loses
+the identity. The records beside them — names, RP, when
 each last answered — are JSON files where nothing is backed up (`FileIdentityRecords`): a key
 cannot leave the keystore, so a record restored alone would list an identity that can never
 answer. Both go when the app is removed. A record is synced to storage before a response signed by
@@ -128,11 +148,11 @@ adb shell am start -a android.intent.action.VIEW \
 ### Tests
 
 - `AuthenticationSessionTest` (`src/test/`) — what the session decides, on the JVM: no key before
-  an answer, signing as the chosen identity, never answering another RP, failing closed when the
-  identities cannot be read
+  an answer, signing as the chosen identity, never answering another RP, never answering with an
+  identity of another algorithm, failing closed when the identities cannot be read
 - `AuthenticationFlowTest` — the screens, shown in English whatever the device's language
-- `AndroidIdentityStorageTest` — the Keystore and the record files, including a token signed inside
-  the keystore passing the verifier, and a key-per-RP key being taken over
+- `AndroidIdentityStorageTest` — the Keystore and the record files, including RS256 and ES256 tokens
+  signed inside the keystore passing the verifier, and a key-per-RP key being taken over
 - `EndToEndRpTest` — the full round trip through Chrome and the test RP. It needs the RP on the
   host, forwarded to the device, and skips itself otherwise:
 

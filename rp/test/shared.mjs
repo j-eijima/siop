@@ -30,8 +30,9 @@ export function reencode(idToken, mutate) {
 
 export const checkFor = (result, id) => result.checks.find((check) => check.id === id);
 
-/// `load` returns { idToken, expectedSubject } for the token under test.
-export function describeIssuedToken(title, load) {
+/// `load` returns { idToken, expectedSubject } for the token under test. `alg`
+/// is what the request it answers registered (docs/decisions/0017).
+export function describeIssuedToken(title, load, { alg = "RS256" } = {}) {
   describe(title, () => {
     let idToken;
     let expectedSubject;
@@ -43,7 +44,7 @@ export function describeIssuedToken(title, load) {
     });
 
     it("正しいトークンは全項目を通過する", async () => {
-      const result = await verifySelfIssuedIDToken(idToken, { audience: AUDIENCE, nonce: NONCE, now: at() });
+      const result = await verifySelfIssuedIDToken(idToken, { audience: AUDIENCE, nonce: NONCE, alg, now: at() });
       const failed = result.checks.filter((check) => !check.ok);
       assert.deepEqual(failed, [], `失敗した項目: ${failed.map((c) => c.id).join(", ")}`);
       assert.equal(result.ok, true);
@@ -53,6 +54,7 @@ export function describeIssuedToken(title, load) {
         assert.ok(check.expected && check.actual, `${check.id} に期待値か実際の値が無い`);
       }
       assert.equal(result.payload.iss, "https://self-issued.me");
+      assert.equal(result.header.alg, alg);
       // Both implementations must derive the same subject from the same key.
       assert.equal(result.payload.sub, expectedSubject);
       assert.equal(await jwkThumbprint(result.payload.sub_jwk), expectedSubject);
@@ -63,7 +65,7 @@ export function describeIssuedToken(title, load) {
         payload.aud = "https://attacker.example/cb";
       });
       const result = await verifySelfIssuedIDToken(tampered, {
-        audience: "https://attacker.example/cb", nonce: NONCE, now: at(),
+        audience: "https://attacker.example/cb", nonce: NONCE, alg, now: at(),
       });
       assert.equal(result.ok, false);
       assert.equal(checkFor(result, "signature").ok, false);
@@ -73,14 +75,14 @@ export function describeIssuedToken(title, load) {
       const tampered = reencode(idToken, (payload) => {
         payload.sub = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs";
       });
-      const result = await verifySelfIssuedIDToken(tampered, { audience: AUDIENCE, nonce: NONCE, now: at() });
+      const result = await verifySelfIssuedIDToken(tampered, { audience: AUDIENCE, nonce: NONCE, alg, now: at() });
       assert.equal(checkFor(result, "sub").ok, false);
       assert.equal(checkFor(result, "signature").ok, false);
     });
 
     it("別の RP 宛てのトークンは aud で弾かれる", async () => {
       const result = await verifySelfIssuedIDToken(idToken, {
-        audience: "https://other.example/cb", nonce: NONCE, now: at(),
+        audience: "https://other.example/cb", nonce: NONCE, alg, now: at(),
       });
       assert.equal(result.ok, false);
       assert.equal(checkFor(result, "aud").ok, false);
@@ -89,7 +91,7 @@ export function describeIssuedToken(title, load) {
 
     it("nonce が違うトークンは弾かれる", async () => {
       const result = await verifySelfIssuedIDToken(idToken, {
-        audience: AUDIENCE, nonce: "another-nonce", now: at(),
+        audience: AUDIENCE, nonce: "another-nonce", alg, now: at(),
       });
       assert.equal(result.ok, false);
       assert.equal(checkFor(result, "nonce").ok, false);
@@ -102,16 +104,31 @@ export function describeIssuedToken(title, load) {
     // With no record of the request there is nothing to hold aud and nonce
     // to, and that must fail rather than pass for want of a comparison.
     it("リクエストの記録が無ければ aud と nonce は通らない", async () => {
-      const result = await verifySelfIssuedIDToken(idToken, { audience: null, nonce: null, now: at() });
+      const result = await verifySelfIssuedIDToken(idToken, { audience: null, nonce: null, alg, now: at() });
       assert.equal(result.ok, false);
       assert.equal(checkFor(result, "aud").ok, false);
       assert.equal(checkFor(result, "nonce").ok, false);
       assert.equal(checkFor(result, "signature").ok, true);
     });
 
+    // The token is held to what the request registered: the same token,
+    // checked as the answer to a request for the other algorithm, fails.
+    it("リクエストが登録したのと違うアルゴリズムを期待すると弾かれる", async () => {
+      const other = alg === "ES256" ? "RS256" : "ES256";
+      const result = await verifySelfIssuedIDToken(idToken, { audience: AUDIENCE, nonce: NONCE, alg: other, now: at() });
+      assert.equal(result.ok, false);
+      assert.equal(checkFor(result, "alg").ok, false);
+      assert.equal(checkFor(result, "alg").expected, other);
+      assert.equal(checkFor(result, "alg").actual, alg);
+      assert.equal(checkFor(result, "sub_jwk").ok, false);
+      assert.equal(checkFor(result, "signature").ok, false);
+      // The key still has its thumbprint.
+      assert.equal(checkFor(result, "sub").ok, true);
+    });
+
     it("期限を過ぎたトークンは弾かれる", async () => {
       const result = await verifySelfIssuedIDToken(idToken, {
-        audience: AUDIENCE, nonce: NONCE, now: claimsOf(idToken).exp + 3600,
+        audience: AUDIENCE, nonce: NONCE, alg, now: claimsOf(idToken).exp + 3600,
       });
       assert.equal(result.ok, false);
       assert.equal(checkFor(result, "exp").ok, false);
