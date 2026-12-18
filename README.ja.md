@@ -17,6 +17,17 @@ Self-Issued OpenID Provider (SIOP) は、認証サーバを置かずに端末自
 - SIOP を利用するための SDK(ドキュメント込み)
 - 実稼働するサンプルアプリ
 
+## Pure と Applied
+
+実装状況に挙げた実装は **Pure example implementation**(純粋な実装例)で、OpenID Connect Core 1.0
+7章だけに従う。クレームと Aggregated Claims も Core の定義どおりに扱う。適合はこれだけで判定する。
+
+**Applied example**(応用の実装例)は Pure の上に OS 固有の保証を足し、具体的な課題を解く。
+インストール不要の入口としての App Clip や、OS がどのアプリにも予約しない `openid:` スキームに
+送ったリクエストへ、どのアプリが応答したかを RP が確かめるための App Attest・Key Attestation がそれに
+当たる。`applied/` に置き、どの OpenID 仕様にも含まれない。ここで線を引いた理由は
+[0016](docs/decisions/0016-pure-and-applied-examples.md) にある。
+
 ## 何をするものか
 
 アプリが約束する振る舞いと、どこまでできたら受け入れかは、ここではなく

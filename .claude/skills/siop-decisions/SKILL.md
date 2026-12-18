@@ -1,6 +1,6 @@
 ---
 name: siop-decisions
-description: Design decisions already made in the SIOP example implementation and the reasoning behind them, as an index of numbered records. Use before changing key handling, subject derivation, the advertised metadata, the RP's verification path, the cross-implementation test arrangement, the push review gate, or the documentation rules — and before proposing something that looks like an obvious improvement, in case it was already decided against.
+description: Design decisions already made in the SIOP example implementation and the reasoning behind them, as an index of numbered records. Use before changing key handling, subject derivation, the advertised metadata, the RP's verification path, the cross-implementation test arrangement, platform attestation or App Clip, the push review gate, or the documentation rules — and before proposing something that looks like an obvious improvement, in case it was already decided against.
 ---
 
 # SIOP — decision records
@@ -41,3 +41,4 @@ When unsure, ask whether the change touches the Decision section. If it does, it
 | [0013](docs/decisions/0013-rp-reports-its-own-http-redirect.md) | The test RP reports its own http redirect_uri; the loopback exception is for native apps only | Touching the RP's warnings, or wondering why its defaults warn |
 | [0014](docs/decisions/0014-rp-hosted-on-cloud-run-with-terraform.md) | The hosted RP is Cloud Run, described in Terraform; Cloud Build makes the image | Touching `rp/deploy/`, the Dockerfile, or how the RP is hosted |
 | [0015](docs/decisions/0015-rp-accepts-one-response-per-request.md) | The test RP accepts one response per request; each result page judges once, and redraws never claim | Touching `rp/public/pending.js`, `callback.js`, how the request page records a request, or anything about replay |
+| [0016](docs/decisions/0016-pure-and-applied-examples.md) | The pure example stays inside Core §7; App Clip and attestation are applied examples under `applied/` | Touching `applied/`, App Clip, App Attest, Key Attestation, Aggregated Claims, or anything about which app opens `openid:` |

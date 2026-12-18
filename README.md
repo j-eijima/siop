@@ -20,6 +20,18 @@ one shared Relying Party.
 - An SDK for using SIOP, with documentation
 - A sample app that actually works
 
+## Pure and applied examples
+
+The implementations listed under Status are the **pure example implementation**: OpenID Connect
+Core 1.0 Section 7 and nothing else, with claims and Aggregated Claims as Core defines them.
+Conformance is judged on this alone.
+
+**Applied examples** build on the pure one and add a platform's own guarantees to solve a concrete
+problem — an App Clip as an entry that needs no install, or App Attest and Key Attestation to let the
+RP check which app answered a request sent to `openid:`, a scheme the OS does not reserve for any
+app. They live under `applied/` and are not part of any OpenID specification. Why the line is drawn
+here is in [0016](docs/decisions/0016-pure-and-applied-examples.md).
+
 ## What it is supposed to do
 
 Behaviour the apps promise, and what counts as acceptance, lives in [docs/specs/](docs/specs/)
