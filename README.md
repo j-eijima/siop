@@ -85,6 +85,23 @@ wallet provider takes part in every attestation. Here the SIOP app passes the pl
 attestation to the RP, which checks it against Apple's or Google's roots, and no operator stands in
 between ([0018](docs/decisions/0018-request-leg-covered-by-attestation.md)).
 
+**What Attested SIOP still depends on.** "No operator in between" means no operator besides the
+platform vendor. Apple and Google remain:
+
+| | iOS (App Attest) | Android (Key Attestation) |
+|---|---|---|
+| Trust root | Apple | Google |
+| A server per authentication | Apple's, when an attestation is made; assertions are made on the device | None; with Remote Key Provisioning the device fetches its certificates from Google from time to time |
+| What the RP needs to verify | Apple's root | Google's roots and Google's revocation list |
+| Google Play services | — | Not needed (Play Integrity is not used) |
+
+The vendor already controls the device's OS and key store, so attestation adds no new party to
+trust; it makes an existing one visible to the RP. It does hand the vendor a gatekeeper's power over
+which devices an RP can accept, which is what the criticism of attestation in Europe's identity
+wallets is about. This project keeps that power from becoming a requirement: attestation is an
+applied example the RP opts into, the pure example depends on neither vendor, and an RP can choose
+what to accept.
+
 ## What it is supposed to do
 
 Behaviour the apps promise, and what counts as acceptance, lives in [docs/specs/](docs/specs/)

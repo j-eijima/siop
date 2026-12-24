@@ -77,6 +77,22 @@ Attestation で、OpenID4VCI が OAuth 2.0 Attestation-Based Client Authenticati
 ションを RP に渡し、RP が Apple か Google のルートで確かめるので、間に運営者がいない
 ([0018](docs/decisions/0018-request-leg-covered-by-attestation.md))。
 
+**Attested SIOP がなお依存しているもの。**「間に運営者がいない」とは、プラットフォームの提供者のほかに
+運営者がいないという意味で、Apple と Google は残る。
+
+| | iOS(App Attest) | Android(Key Attestation) |
+|---|---|---|
+| 信頼の起点 | Apple | Google |
+| 認証のたびに使うサーバ | attestation を作るときだけ Apple のサーバ。assertion は端末の中で作る | 無し。Remote Key Provisioning では、端末が Google から証明書をときどき受け取る |
+| RP が検証に必要とするもの | Apple のルート | Google のルートと Google の失効リスト |
+| Google Play のサービス | — | 不要(Play Integrity は使わない) |
+
+提供者はもともと端末の OS と鍵の保管場所を握っているので、アテステーションは信頼する相手を新しく
+増やすものではなく、既にいる相手を RP から見えるようにするもの。ただし、RP がどの端末を受け入れられるかに
+ついて、提供者に門番の力を与えることにはなる。欧州の ID ウォレットのアテステーションが批判されているのは
+この点。このプロジェクトはその力を必須にしない。アテステーションは RP が選んで使う Applied の例であり、
+Pure の実装例はどちらの提供者にも依存せず、何を受け入れるかは RP が選べる。
+
 ## 何をするものか
 
 アプリが約束する振る舞いと、どこまでできたら受け入れかは、ここではなく
