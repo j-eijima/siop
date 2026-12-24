@@ -6,6 +6,23 @@ Examples built on the pure example implementation that add a platform's own guar
 this is part of any OpenID specification, and conformance never depends on it
 ([0016](../docs/decisions/0016-pure-and-applied-examples.md)).
 
+## Differences from Core Section 7
+
+| | Core Section 7 | Pure example | Applied examples |
+|---|---|---|---|
+| Request | to `openid:` | the same | the same |
+| Signing algorithm | RS256 by default, ES256 allowed | ES256 only when the request's `registration` asks for it ([0017](../docs/decisions/0017-es256-on-request.md)) | the same |
+| ID Token | the Section 7.4 claims | the same | one more claim, the attestation below |
+| RP checks | Section 7.5 | the same | Section 7.5, then the app, the identity, the response and the device |
+| RP keeps | nothing | nothing | a list of the SIOP apps it accepts, and Google's revocation list |
+| An RP that ignores the extra claim | — | — | verifies the token as a pure self-issued ID Token |
+
+Choices the pure example makes within Section 7: `redirect_uri` must equal `client_id`; the Request
+Object is not supported and the metadata says so ([0005](../docs/decisions/0005-no-request-object.md));
+an identity is a key for one RP ([0011](../docs/decisions/0011-identities-per-rp.md)); the test RP
+verifies in the browser ([0006](../docs/decisions/0006-rp-verifies-in-the-browser.md)). How this
+compares with SIOPv2 and OpenID4VP is in the [top-level README](../README.md#how-this-relates-to-siopv2-and-openid4vp).
+
 ## Where each part lives
 
 | Directory | What it is |

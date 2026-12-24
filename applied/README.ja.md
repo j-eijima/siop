@@ -5,6 +5,23 @@
 Pure の実装例の上に、OS 固有の保証を足した実装例。どの OpenID 仕様にも含まれず、適合の判定は
 これに依存しない([0016](../docs/decisions/0016-pure-and-applied-examples.md))。
 
+## Core 7章との違い
+
+| | Core 7章 | Pure の実装例 | Applied の実装例 |
+|---|---|---|---|
+| リクエスト | `openid:` へ | 同じ | 同じ |
+| 署名方式 | 既定は RS256、ES256 も可 | リクエストの `registration` が求めたときだけ ES256([0017](../docs/decisions/0017-es256-on-request.md)) | 同じ |
+| ID Token | 7.4 節のクレーム | 同じ | 下のアテステーションのクレームが 1 つ増える |
+| RP の検証 | 7.5 節 | 同じ | 7.5 節のあとに、アプリ・識別子・応答・端末 |
+| RP が持つもの | 無し | 無し | 受け入れる SIOP アプリの一覧と、Google の失効リスト |
+| 追加のクレームを無視する RP | — | — | 純粋な Self-Issued ID Token として検証できる |
+
+Pure の実装例が 7章の範囲内で決めていること: `redirect_uri` は `client_id` と同じでなければならない。
+Request Object は扱わず、メタデータでもそう示す([0005](../docs/decisions/0005-no-request-object.md))。
+識別子は 1 つの RP のための鍵([0011](../docs/decisions/0011-identities-per-rp.md))。テスト RP は
+ブラウザの中で検証する([0006](../docs/decisions/0006-rp-verifies-in-the-browser.md))。SIOPv2 や
+OpenID4VP との比較は[トップの README](../README.ja.md#siopv2openid4vp-との関係) にある。
+
 ## 各部分の置き場所
 
 | ディレクトリ | 中身 |

@@ -32,6 +32,37 @@ RP check which app answered a request sent to `openid:`, a scheme the OS does no
 app. They live under `applied/` and are not part of any OpenID specification. Why the line is drawn
 here is in [0016](docs/decisions/0016-pure-and-applied-examples.md).
 
+## How this relates to SIOPv2 and OpenID4VP
+
+All three let a wallet on the user's device answer a Relying Party. They differ in what the answer
+proves and in what they ask of the platform.
+
+| | This project (Core Section 7) | SIOPv2 | OpenID4VP |
+|---|---|---|---|
+| Status | Final (part of OpenID Connect Core 1.0) | Draft | Final (1.0) |
+| What the answer proves | Possession of a key; the subject is its thumbprint | Possession of a key, or control of a DID | Credentials an issuer signed, held by the wallet |
+| Issuer of the ID Token | `https://self-issued.me` | The subject itself (`iss` = `sub`) | Not an ID Token: a `vp_token` with the credentials |
+| Values a third party vouches for | Aggregated Claims inside the ID Token (Core 5.6.2) | Not its concern | The point of the protocol |
+| Selective disclosure | No | No | Yes (SD-JWT VC, mdoc) |
+| Reaching the wallet | `openid:`; the OS does not guarantee which app opens it | `openid:` or a wallet's own https URL, found by discovery | Same choices, or the browser's Digital Credentials API |
+| Same device, wrong app answers | Covered by attestation of the app that answered, as an applied example ([0018](docs/decisions/0018-request-leg-covered-by-attestation.md)) | Covered by a claimed https endpoint, at the cost of discovery | The Digital Credentials API lets the browser pick the wallet |
+| Cross-device relay | Not covered by the protocol | Not covered by the protocol | The Digital Credentials API binds the response to the requesting origin |
+
+**Against SIOPv2**, this project keeps Core Section 7's messages unchanged. SIOPv2 is a broader
+design: subjects that can be DIDs, cross-device flows, wallet metadata and discovery. It addresses
+the `openid:` weakness by letting a wallet claim an https URL, which needs a domain per wallet and
+an RP that knows which one to call. This project addresses it instead by having the RP check which
+app answered, so an RP that knows nothing of the extra claim still verifies a pure self-issued ID
+Token.
+
+**Against OpenID4VP**, the two answer different questions. OpenID4VP presents attributes an issuer
+signed; there is no answer without an issuer. Here the core is an identifier that needs no issuer
+at all, and an issuer-signed value can travel beside it as an Aggregated Claim when one exists.
+What OpenID4VP does and this project does not: selective disclosure, holder binding of each
+credential, and, through the Digital Credentials API, protection against a request relayed to
+another device. This project's answer to that relay is limited to the same device: the state the
+App Clip keeps.
+
 ## What it is supposed to do
 
 Behaviour the apps promise, and what counts as acceptance, lives in [docs/specs/](docs/specs/)
