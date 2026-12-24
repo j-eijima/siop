@@ -24,6 +24,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -495,7 +496,8 @@ class AuthenticationSessionTest {
             for (replace in listOf(false, true)) {
                 val started = CompletableDeferred<Unit>()
                 val release = CompletableDeferred<Unit>()
-                val session = AuthenticationSession(SiopIdentityStore.ephemeral(), ResponseClaims { _, _, _ ->
+                val store = SiopIdentityStore.ephemeral()
+                val session = AuthenticationSession(store, ResponseClaims { _, _, _ ->
                     started.complete(Unit)
                     release.await()
                     if (fail) throw SiopError.Storage("old failure")
@@ -506,13 +508,18 @@ class AuthenticationSessionTest {
                 val approval = launch { session.approve(request, null, deliveries::deliver) }
                 try {
                     withTimeout(5000) { started.await() }
+                    val persisted = store.allIdentities().single()
+                    assertEquals(listOf(persisted), session.identities)
                     session.reset()
+                    assertEquals(listOf(persisted), session.identities)
+                    assertNotNull(session.subjectOf(persisted))
                     if (replace) session.receive(requestUrl("n2"))
                     val expected = session.phase
                     release.complete(Unit)
                     withTimeout(5000) { approval.join() }
                     assertTrue(deliveries.urls.isEmpty())
                     assertEquals(expected, session.phase)
+                    assertEquals(listOf(persisted), session.identities)
                 } finally {
                     release.complete(Unit)
                     approval.cancel()
@@ -524,7 +531,8 @@ class AuthenticationSessionTest {
     /** No response leaves without the claims it was meant to carry. */
     @Test
     fun aResponseWhoseClaimsCannotBeGatheredIsNotSent() {
-        val session = AuthenticationSession(SiopIdentityStore.ephemeral(), ResponseClaims { _, _, _ ->
+        val store = SiopIdentityStore.ephemeral()
+        val session = AuthenticationSession(store, ResponseClaims { _, _, _ ->
             throw SiopError.Storage("no chain")
         })
         val deliveries = Deliveries()
@@ -533,6 +541,9 @@ class AuthenticationSessionTest {
 
         assertTrue(deliveries.urls.isEmpty())
         assertEquals(AuthenticationSession.Phase.Failed(Failure.Storage("no chain")), session.phase)
+        val persisted = store.allIdentities().single()
+        assertEquals(listOf(persisted), session.identities)
+        assertNotNull(session.subjectOf(persisted))
     }
 
     @Test

@@ -243,6 +243,8 @@ final class AuthenticationSession: ObservableObject {
         let key: SIOPKeyProvider
         do {
             signer = try identity ?? store.createIdentity(for: request.clientID, algorithm: request.idTokenSigningAlgorithm)
+            // Publish the durable identity even if preparing the response fails or is cancelled.
+            if identity == nil { refresh() }
             key = try store.keyProvider(for: signer)
         } catch {
             phase = .failed(Self.describe(error))

@@ -575,7 +575,8 @@ final class AuthenticationSessionTests: XCTestCase {
         let deliveries = Deliveries()
         let provider = FixedClaims()
         provider.failure = Refused()
-        let session = AuthenticationSession(store: .ephemeral(), additionalClaims: provider, open: deliveries.open)
+        let store = SIOPIdentityStore.ephemeral()
+        let session = AuthenticationSession(store: store, additionalClaims: provider, open: deliveries.open)
 
         session.approve(try consent(session), as: nil)
         await waitUntil { if case .failed = session.phase { return true } else { return false } }
@@ -584,22 +585,34 @@ final class AuthenticationSessionTests: XCTestCase {
             return XCTFail("クレームを集められないのに失敗になっていない")
         }
         XCTAssertTrue(deliveries.urls.isEmpty, "クレーム抜きで応答を送っている")
+        let persisted = try XCTUnwrap(store.allIdentities().first)
+        XCTAssertEqual(session.identities, [persisted])
+        XCTAssertNotNil(session.subject(of: persisted))
     }
 
     func testClaimsGatheredAfterResetAreNotSent() async throws {
         let deliveries = Deliveries()
-        let provider = FixedClaims()
-        let session = AuthenticationSession(store: .ephemeral(), additionalClaims: provider, open: deliveries.open)
+        let provider = SlowClaims()
+        defer { provider.release() }
+        let store = SIOPIdentityStore.ephemeral()
+        let session = AuthenticationSession(store: store, additionalClaims: provider, open: deliveries.open)
 
         session.approve(try consent(session), as: nil)
+        let persisted = try XCTUnwrap(store.allIdentities().first)
+        XCTAssertEqual(session.identities, [persisted])
+        await waitUntil { provider.calls == 1 }
+        XCTAssertEqual(provider.calls, 1)
         session.reset()
-        await waitUntil { !provider.asked.isEmpty }
+        XCTAssertEqual(session.identities, [persisted])
+        XCTAssertNotNil(session.subject(of: persisted))
+        provider.release()
         await Task.yield()
 
         guard case .idle = session.phase else {
             return XCTFail("取り消した応答が初期画面を上書きした")
         }
         XCTAssertTrue(deliveries.urls.isEmpty, "取り消した応答を送っている")
+        XCTAssertEqual(session.identities, [persisted])
     }
 
     func testDeletingAnIdentityTellsTheProvider() throws {

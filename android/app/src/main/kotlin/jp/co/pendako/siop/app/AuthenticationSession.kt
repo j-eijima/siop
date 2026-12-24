@@ -202,14 +202,14 @@ class AuthenticationSession(
             // The record is durable before the response is built, so the
             // subject an RP is about to learn is never one this device forgets.
             val signer = identity?.let(::current) ?: store.createIdentity(request.clientId, request.signingAlgorithm)
+            // Publish the durable identity even if preparing the response fails or is cancelled.
+            if (identity == null) refresh()
             val key = store.keyProvider(signer)
             // Gathered before signing, since they are signed with the rest.
             val subject = key.publicJwk().thumbprint()
             val claims = if (responseClaims === ResponseClaims.NONE) {
                 JsonObject(emptyMap())
             } else {
-                // A reset during gathering must still show the durable new identity.
-                refresh()
                 withContext(Dispatchers.IO) { responseClaims.claims(request, signer, subject) }
             }
             if (generation != approvalGeneration) return
