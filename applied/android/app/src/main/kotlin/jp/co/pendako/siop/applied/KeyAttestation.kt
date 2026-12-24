@@ -5,9 +5,10 @@ import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.ProviderException
+import java.util.UUID
 import java.util.Base64
 import jp.co.pendako.siop.SiopError
-import jp.co.pendako.siop.SiopIdentityKeys
+import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.app.AndroidKeystoreIdentityKeys
 import jp.co.pendako.siop.app.ResponseClaims
 import kotlinx.serialization.json.JsonObject
@@ -17,28 +18,17 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-/**
- * Key Attestation of the identity's own signing key, as the claim
- * `fmt: "android-key"` that applied/README.md defines.
- *
- * The keystore attests the key when it makes it, over a challenge bound to the
- * RP the key will answer; the claim is the key's certificate chain, so nothing
- * is made per response: the ID Token's own signature covers `nonce`
- * (docs/decisions/0018).
- */
+/** A fresh throwaway attestation key binds each response (ADR 0019). */
 object KeyAttestation {
     /** The claim's name: a URI, so it cannot collide with a registered one (RFC 7519 Section 4.2). */
     const val CLAIM = "https://github.com/j-eijima/siop/claims/attestation"
 
     const val FORMAT = "android-key"
 
-    /**
-     * `H( H("siop-attestation") ‖ H(aud) )`, where `H` is SHA-256 and `aud`
-     * the UTF-8 `client_id` the key will answer. The key does not exist yet, so
-     * `sub` cannot be in it.
-     */
-    fun challenge(aud: String): ByteArray =
-        sha256(sha256("siop-attestation".toByteArray()) + sha256(aud.toByteArray()))
+    /** SHA-256 over the four SHA-256 digests of UTF-8 strings. */
+    fun challenge(aud: String, sub: String, nonce: String): ByteArray =
+        sha256(listOf("siop-assertion", aud, sub, nonce)
+            .map { sha256(it.toByteArray(Charsets.UTF_8)) }.reduce { a, b -> a + b })
 
     /** The claim for a chain of DER certificates, leaf first: each base64, not base64url. */
     fun claim(chain: List<ByteArray>): JsonObject = buildJsonObject {
@@ -48,13 +38,19 @@ object KeyAttestation {
         }
     }
 
-    /** Keys in the Android Keystore, as the pure app makes them, each attested over [challenge]. */
-    fun identityKeys(): SiopIdentityKeys = AndroidKeystoreIdentityKeys { clientId ->
-        setAttestationChallenge(challenge(clientId))
+    /** Reuse the pure generator's P-256 StrongBox fallback, without changing identity keys. */
+    fun responseClaims(): ResponseClaims = ResponseClaims { request, _, subject ->
+        val alias = "jp.co.pendako.siop.applied.attestation.${UUID.randomUUID()}"
+        val keys = AndroidKeystoreIdentityKeys { _ ->
+            setAttestationChallenge(challenge(request.clientId, subject, request.nonce))
+        }
+        try {
+            keys.createKey(alias, SigningAlgorithm.ES256, request.clientId)
+            claim(chain(alias))
+        } finally {
+            keys.removeKey(alias)
+        }
     }
-
-    /** The claim for the key of the identity answering. */
-    fun responseClaims(): ResponseClaims = ResponseClaims { _, identity, _ -> claim(chain(identity.keyAlias)) }
 
     /** The certificate chain the keystore holds for [alias], leaf first. */
     fun chain(alias: String): List<ByteArray> = try {

@@ -1,14 +1,14 @@
 // RP-side verification of the attestation claim of the applied example
 // (applied/README.md, "Attestation of the app that answered";
-// docs/decisions/0018). It tells the RP which app answered, and that the
+// docs/decisions/0019). It tells the RP which app answered, and that the
 // answer is bound to this identity and this response.
 //
 // Precondition: the payload handed to `verifyAttestationClaim` is the payload
 // of an ID Token that already passed every check of rp/public/siop-verify.js
 // (Core Section 7.5). This module trusts its `aud`, `sub`, `nonce` and
 // `sub_jwk` and does not look at the token's signature again; for
-// android-key that signature is what binds the response, so skipping 7.5
-// leaves a hole. `verifyWithAttestation` runs both in order.
+// both formats that signature proves control of the identity key, so skipping
+// 7.5 leaves a hole. `verifyWithAttestation` runs both in order.
 //
 // Pure ES module: no DOM, no network, no dependencies. It runs in the
 // browser and under Node on WebCrypto. Like siop-verify.js it reports every
@@ -79,10 +79,9 @@ export async function appleAssertionClientDataHash(aud, sub, nonce) {
   return sha256(concat(await sha256("siop-assertion"), await sha256(aud), await sha256(sub), await sha256(nonce)));
 }
 
-/// H( H("siop-attestation") ‖ H(aud) ) — Key Attestation challenge. `sub`
-/// cannot be in it: the key does not exist when the challenge is set.
-export async function androidAttestationChallenge(aud) {
-  return sha256(concat(await sha256("siop-attestation"), await sha256(aud)));
+/// Per-response throwaway Key Attestation key; same binding as the Apple assertion.
+export async function androidAttestationChallenge(aud, sub, nonce) {
+  return appleAssertionClientDataHash(aud, sub, nonce);
 }
 
 // ---------------------------------------------------------------- CBOR (RFC 8949, the subset App Attest uses)
@@ -261,7 +260,6 @@ const OID = {
   P521: "1.3.132.0.35",
   appleNonce: "1.2.840.113635.100.8.2",
   keyDescription: "1.3.6.1.4.1.11129.2.1.17",
-  provisioningInfo: "1.3.6.1.4.1.11129.2.1.30",
 };
 
 const SIGNATURE_ALGORITHMS = {
@@ -376,12 +374,6 @@ export async function verifyCertificateSignature(cert, issuer) {
   return subtle().verify({ name: alg.kind }, key, cert.signature, cert.tbs);
 }
 
-/// The leaf key as JWK members, for comparing with `sub_jwk`.
-async function publicJWK(cert) {
-  const jwk = await subtle().exportKey("jwk", await importPublicKey(cert));
-  return jwk.kty === "EC" ? { kty: "EC", crv: jwk.crv, x: jwk.x, y: jwk.y } : { kty: jwk.kty, n: jwk.n, e: jwk.e };
-}
-
 // ---------------------------------------------------------------- shared chain checks
 
 const iso = (seconds) => new Date(seconds * 1000).toISOString();
@@ -432,11 +424,11 @@ async function checkChain(certs, roots, record) {
   return { path, anchored: Boolean(anchor) && chainOK };
 }
 
-function checkValidity(certs, now, record, { skip = [], note } = {}) {
-  const expired = certs.findIndex((cert, i) => !skip.includes(i) && !(cert.notBefore <= now && now <= cert.notAfter));
+function checkValidity(certs, now, record) {
+  const expired = certs.findIndex((cert) => !(cert.notBefore <= now && now <= cert.notAfter));
   record("validity", expired < 0,
-    { note: "validAt", time: iso(now), ...(note ? { policy: note } : {}) },
-    expired < 0 ? { note: "valid", checked: certs.length - skip.length }
+    { note: "validAt", time: iso(now) },
+    expired < 0 ? { note: "valid", checked: certs.length }
       : { note: "outsideValidity", index: expired, notBefore: iso(certs[expired].notBefore), notAfter: iso(certs[expired].notAfter) });
 }
 
@@ -682,6 +674,7 @@ function normalizeSerial(serial) {
 // (https://developer.android.com/privacy-and-security/security-key-attestation).
 async function verifyAndroidKey(claim, payload, aud, now, options, record) {
   const apps = options.android?.apps ?? [];
+  const hasStatusList = options.android?.revokedSerials != null;
   const revoked = new Set(Array.from(options.android?.revokedSerials ?? [], normalizeSerial));
 
   let certs, description, attestedIndex;
@@ -689,8 +682,8 @@ async function verifyAndroidKey(claim, payload, aud, now, options, record) {
     if (!Array.isArray(claim.x5c) || claim.x5c.length < 2) throw new Error("x5c");
     certs = claim.x5c.map((cert) => parseCertificate(base64Decode(cert)));
     // "Only the first occurrence of the extension in the chain can be
-    // trusted": the one nearest the root. It has to be the leaf, whose key is
-    // sub_jwk; one further down was not issued by the secure hardware.
+    // trusted": the one nearest the root. It must be the throwaway leaf;
+    // one further down was not issued by the secure hardware.
     attestedIndex = -1;
     for (let i = certs.length - 1; i >= 0; i--) {
       if (certs[i].extensions.has(OID.keyDescription)) {
@@ -711,28 +704,13 @@ async function verifyAndroidKey(claim, payload, aud, now, options, record) {
   const roots = loadRoots(options.roots?.android ?? GOOGLE_HARDWARE_ATTESTATION_ROOTS);
   const { path } = await checkChain(certs, roots, record);
 
-  // Validity. Google: factory-provisioned keys chaining to the root with
-  // subject SERIALNUMBER=f92009e853b6b045 stay trustworthy "regardless of
-  // certificate validity period", while Remote Key Provisioning certificates
-  // "continue to have their validity period checked". RKP chains carry the
-  // provisioning information extension (1.3.6.1.4.1.11129.2.1.30), which is
-  // "only present in newer certificate chains", so a chain without it, on
-  // that root, is treated as factory and its dates are not checked. The
-  // leaf's dates are never checked: the device's keystore writes them from
-  // KeyGenParameterSpec (by default 1970 to 2048), and no CA vouches for them.
-  const top = path[path.length - 1];
-  const factoryRoot = hex(top.subject).includes(hex(encoder.encode("f92009e853b6b045")));
-  const rkp = certs.some((cert) => cert.extensions.has(OID.provisioningInfo));
-  if (factoryRoot && !rkp) {
-    record("validity", true, { note: "validAt", time: iso(now), policy: "factoryNotChecked" }, { note: "factoryNotChecked" });
-  } else {
-    checkValidity(path, now, record, { skip: [0], note: "leafNotChecked" });
-  }
+  // ADR 0019: every certificate must be valid at response time, including the leaf.
+  checkValidity(path, now, record);
 
   // Revocation: no certificate's serial on the caller's copy of Google's status list.
-  const hit = certs.find((cert) => revoked.has(cert.serial));
-  record("revocation", !hit, { note: "notRevoked", listed: revoked.size },
-    hit ? { note: "revoked", serial: hit.serial } : { note: "notRevoked" });
+  const hit = path.find((cert) => revoked.has(cert.serial));
+  record("revocation", hasStatusList && !hit, { note: "notRevoked", listed: revoked.size },
+    !hasStatusList ? { note: "noStatusList" } : hit ? { note: "revoked", serial: hit.serial } : { note: "notRevoked" });
 
   // Which app: attestationApplicationId (tag 709) names an accepted package
   // and signing-certificate digest. Keystore puts it in softwareEnforced.
@@ -745,23 +723,9 @@ async function verifyAndroidKey(claim, payload, aud, now, options, record) {
       : appId ? { note: "app", packages: appId.packages.map((p) => p.packageName), signatureDigests: appId.signatureDigests }
         : { note: "noApplicationId" });
 
-  // Bound to the identity: the challenge set when the key was generated.
-  const challenge = await androidAttestationChallenge(aud);
+  // The genuine app binds this throwaway key to the identity and response.
+  const challenge = await androidAttestationChallenge(aud, payload.sub, payload.nonce);
   record("identity", equal(description.attestationChallenge, challenge), hex(challenge), hex(description.attestationChallenge));
-
-  // The attested key is sub_jwk.
-  let keyOK = false;
-  let keyActual;
-  try {
-    const leafJWK = await publicJWK(certs[0]);
-    const jwk = payload.sub_jwk ?? {};
-    const members = leafJWK.kty === "EC" ? ["kty", "crv", "x", "y"] : ["kty", "n", "e"];
-    keyOK = members.every((name) => leafJWK[name] === jwk[name]);
-    keyActual = keyOK ? { note: "sameKey" } : { note: "otherKey", leaf: leafJWK };
-  } catch (error) {
-    keyActual = { note: "unverifiable", reason: error.message };
-  }
-  record("key", keyOK, { note: "subJwk" }, keyActual);
 
   // Device: attestation in TEE or StrongBox, booted verified and locked. The
   // root of trust is read from hardwareEnforced only; a software list's word

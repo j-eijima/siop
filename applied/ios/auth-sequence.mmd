@@ -25,7 +25,7 @@ sequenceDiagram
     rect rgba(255,160,70,0.18)
     Note over S,A: Applied（IdP が自分を証明する）
     S->>A: App Attest：この識別子専用の鍵で assertion を作る<br/>clientDataHash = H(H("siop-assertion") ‖ H(aud) ‖ H(sub) ‖ H(nonce))
-    A-->>S: assertion（attestation は識別子を作ったときに一度だけ作り、保存して毎回付ける）
+    A-->>S: assertion（attestation は保存して毎回付け、証明書の期限前に作り直す）
     S->>A: StoreKit：AppTransaction.shared
     A-->>S: App Store 署名の JWS（appTransactionID ほか）
     S->>S: ID Token のクレームに追加<br/>_claim_names / _claim_sources = AppTransaction JWS（Aggregated Claim §5.6.2）<br/>https://github.com/j-eijima/siop/claims/attestation =<br/>{fmt: apple-appattest, key_id, attestation, assertion}

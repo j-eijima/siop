@@ -27,6 +27,9 @@ SIOPApp は 7.4 が定める内容だけに署名する。クレームは署名�
 - **識別子ごとに App Attest の鍵を 1 つ。** 識別子が初めて応答するときに鍵を作り
   (`DCAppAttestService.generateKey`)、アテステーションの client data hash でアテストする。鍵 ID と
   アテステーションオブジェクトは Keychain に、識別子の id をキーに識別子ごと 1 件、この端末限りで保存する
+- **再利用前**に保存済み CBOR の全 `x5c` 証明書を読む。期限切れ、有効期間前、期限まで1日以下、
+  または読み取れない場合は新しい App Attest 鍵を生成・アテストし、保存記録を置き換える。
+  識別子の署名鍵と `sub` は変えない(ADR 0019)
 - **毎回の応答**に、その鍵 ID とアテステーション、そして `aud`・`sub`・`nonce` を覆うアサーションの
   client data hash に対してその場で作ったアサーションを載せる
 - **App Attest が知らなくなった鍵**(アプリを入れ直して Keychain だけが残った場合など)は、
@@ -54,5 +57,6 @@ xcodebuild -project SIOPApplied.xcodeproj -scheme SIOPAppliedIdP \
 ```
 
 他のスキームも同じようにビルドする。`SIOPAppliedIdPTests` は client data hash を全実装が一致させる
-テストベクタに固定し、クレームのメンバーを確かめ、保存する鍵の記録を往復させる。App Attest そのものは
+テストベクタに固定し、クレームのメンバーを確かめ、保存する鍵の記録を往復させる。合成した証明書と CBOR で期限切れ、1日の境界、中間証明書の
+期限切れ、壊れたデータを検査し、実際の App Attest 呼び出しは使わない。App Attest そのものは
 実機でしか動かないので、アテステーションとアサーションはどのテストも通らない。

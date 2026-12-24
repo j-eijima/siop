@@ -32,8 +32,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * An identity made by this app is attested by the keystore, and its responses
- * carry that attestation as applied/README.md defines it. Run through the
+ * A fresh throwaway key is attested by the keystore for each response, which
+ * carries that attestation as applied/README.md defines it. Run through the
  * pure app's session, as the app runs it.
  */
 @RunWith(AndroidJUnit4::class)
@@ -41,7 +41,7 @@ class AttestedIdentityTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val directory = File(context.cacheDir, "identities-${UUID.randomUUID()}")
     private val prefix = "jp.co.pendako.siop.applied.test.${UUID.randomUUID()}"
-    private val store = SiopIdentityStore(FileIdentityRecords(directory), KeyAttestation.identityKeys(), prefix)
+    private val store = SiopIdentityStore(FileIdentityRecords(directory), jp.co.pendako.siop.app.AndroidKeystoreIdentityKeys(), prefix)
 
     @After
     fun removeWhatWasMade() {
@@ -52,7 +52,8 @@ class AttestedIdentityTest {
     private class Issued(val idToken: String, val claims: JsonObject, val chain: List<X509Certificate>)
 
     /** Answers a request for [aud] as a new identity, and checks the token as a pure RP would. */
-    private fun issue(aud: String, nonce: String, algorithm: SigningAlgorithm): Issued {
+    private fun issue(aud: String, nonce: String, algorithm: SigningAlgorithm,
+                      identity: jp.co.pendako.siop.SiopIdentity? = null): Issued {
         val url = "openid://?response_type=id_token&scope=openid" +
             "&nonce=" + URLEncoder.encode(nonce, "UTF-8") +
             "&client_id=" + URLEncoder.encode(aud, "UTF-8") +
@@ -61,7 +62,7 @@ class AttestedIdentityTest {
         session.receive(url)
         val consent = session.phase as AuthenticationSession.Phase.Consent
         var redirect: String? = null
-        session.approve(consent.request, null) { redirect = it; true }
+        session.approve(consent.request, identity) { redirect = it; true }
 
         val idToken = redirect!!.substringAfter("#id_token=").substringBefore("&")
         val claims = SelfIssuedIdTokenValidator.validate(idToken, aud, nonce, algorithm)
@@ -77,8 +78,8 @@ class AttestedIdentityTest {
 
     private fun checkAttestation(issued: Issued, aud: String) {
         val leaf = issued.chain.first()
-        assertEquals(
-            "葉の公開鍵が sub_jwk ではない",
+        org.junit.Assert.assertNotEquals(
+            "throwaway key must differ from the identity key",
             issued.claims.getValue("sub").jsonPrimitive.content,
             PublicJwk.from(leaf.publicKey).thumbprint(),
         )
@@ -87,7 +88,7 @@ class AttestedIdentityTest {
         issued.chain.last().verify(issued.chain.last().publicKey)
 
         val description = KeyDescription.of(leaf)
-        assertArrayEquals("チャレンジが契約の値ではない", KeyAttestation.challenge(aud), description.attestationChallenge)
+        assertArrayEquals("チャレンジが契約の値ではない", KeyAttestation.challenge(aud, issued.claims.getValue("sub").jsonPrimitive.content, issued.claims.getValue("nonce").jsonPrimitive.content), description.attestationChallenge)
         assertTrue(
             "attestationApplicationId にこのアプリが無い",
             String(description.raw, Charsets.ISO_8859_1).contains(context.packageName),
@@ -95,15 +96,31 @@ class AttestedIdentityTest {
     }
 
     @Test
-    fun anEs256IdentityIsAttestedAndItsResponseCarriesTheChain() {
+    fun anEs256ResponseCarriesAFreshAttestation() {
         val aud = "https://rp.example.com/clip/callback"
         checkAttestation(issue(aud, "n1", SigningAlgorithm.ES256), aud)
     }
 
     @Test
-    fun anRs256IdentityIsAttestedToo() {
+    fun anRs256ResponseCarriesAFreshEcAttestation() {
         val aud = "https://client.example.org/cb"
         checkAttestation(issue(aud, "n1", SigningAlgorithm.RS256), aud)
+    }
+
+    @Test
+    fun responsesKeepTheIdentityButReplaceAndDeleteAttestationKeys() {
+        val aud = "https://rp.example.com/clip/callback"
+        val first = issue(aud, "n1", SigningAlgorithm.ES256)
+        val identity = store.allIdentities().single()
+        val second = issue(aud, "n2", SigningAlgorithm.ES256, identity)
+        assertEquals(first.claims.getValue("sub"), second.claims.getValue("sub"))
+        org.junit.Assert.assertFalse(first.chain.first().publicKey.encoded.contentEquals(second.chain.first().publicKey.encoded))
+        checkAttestation(first, aud)
+        checkAttestation(second, aud)
+        val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val aliases = keyStore.aliases().toList()
+        assertTrue(aliases.contains(identity.keyAlias))
+        org.junit.Assert.assertFalse(aliases.any { it.startsWith("jp.co.pendako.siop.applied.attestation.") })
     }
 
     /**
@@ -141,6 +158,7 @@ class AttestedIdentityTest {
             " \"$rootName\": $rootKind. attestationSecurityLevel $level." +
             " The chain is valid until $validUntil, so a verifier checks it at the token's iat."
         val fixture = buildJsonObject {
+            put("perResponseAttestation", true)
             put("id_token", issued.idToken)
             put("sub", issued.claims.getValue("sub").jsonPrimitive.content)
             put("aud", aud)

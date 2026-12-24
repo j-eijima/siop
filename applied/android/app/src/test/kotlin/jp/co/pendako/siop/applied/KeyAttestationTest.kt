@@ -11,10 +11,11 @@ class KeyAttestationTest {
     /** The vector applied/README.md's other implementations pin too. */
     @Test
     fun theChallengeIsTheSharedVector() {
-        val challenge = KeyAttestation.challenge("https://rp.example.com/clip/callback")
+        val challenge = KeyAttestation.challenge("https://rp.example.com/clip/callback",
+            "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs", "n-0S6_WzA2Mj")
 
         assertEquals(
-            "25471e402eed664f2a63bff272d4e449ae3ec0b3618b75cc9ab7da78904935bf",
+            "b030305b63de2e4549fa186267d18e136c4f9be0f891cc9f9713bd18eaa51b4f",
             challenge.joinToString("") { "%02x".format(it) },
         )
     }

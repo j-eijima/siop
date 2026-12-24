@@ -342,10 +342,15 @@ export async function androidFixture({
   intermediateNotAfter,
   extensionInIntermediate = false,
   rkp = false,
-  otherSubJwk = false,
+  otherSubJwk = true,
+  tokenSubject = false,
+  leafNotAfter = Date.UTC(2048, 0, 1) / 1000,
 } = {}) {
   const ca = await root({ kind: rootKind, cn: factoryRoot ? undefined : "Test Key Attestation Root", serialNumber: factoryRoot ? "f92009e853b6b045" : undefined });
-  const challenge = await androidAttestationChallenge(aud);
+  const identityKeys = await keyPair(leafKind);
+  const identityJwk = await jwkOf(identityKeys.publicKey);
+  const sub = tokenSubject ? await (await import("../../../rp/public/siop-verify.js")).jwkThumbprint(identityJwk) : SUB;
+  const challenge = await androidAttestationChallenge(aud, sub, NONCE);
   const extension = { oid: "1.3.6.1.4.1.11129.2.1.17", value: keyDescription({ challenge, ...description }) };
   const midKeys = await keyPair("P-256");
   const midSubject = name({ cn: "Test StrongBox Intermediate" });
@@ -366,12 +371,12 @@ export async function androidFixture({
     subject: name({ cn: "Android Keystore Key" }), issuer: mid.subject,
     publicKey: leafKeys.publicKey, signer: mid.keys.privateKey,
     // What Keystore writes by default: no CA vouches for these.
-    notBefore: 0, notAfter: Date.UTC(2048, 0, 1) / 1000,
+    notBefore: 0, notAfter: leafNotAfter,
     extensions: [extension],
   });
   const claim = { fmt: "android-key", x5c: [leaf, mid.cert, ca.cert].map(b64) };
-  const subJwk = await jwkOf(otherSubJwk ? (await keyPair(leafKind)).publicKey : leafKeys.publicKey);
-  return { payload: basePayload(claim, subJwk), root: ca.cert, intermediateSerial, leafKeys };
+  const subJwk = otherSubJwk ? identityJwk : await jwkOf(leafKeys.publicKey);
+  return { payload: { ...basePayload(claim, subJwk), sub }, root: ca.cert, intermediateSerial, identityKeys };
 }
 
 /// An ES256 Self-Issued ID Token over `payload`, signed with `privateKey`;

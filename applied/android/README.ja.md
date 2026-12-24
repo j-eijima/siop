@@ -3,8 +3,8 @@
 [English](README.md) | **日本語**
 
 Pure の Android アプリ([android/](../../android/README.ja.md))に
-[応答したアプリのアテステーション](../README.ja.md)を Key Attestation で足したもの。識別子の
-署名鍵は、作るときに Android Keystore がアテストし、すべての ID Token がその鍵の証明書チェーンを
+[応答したアプリのアテステーション](../README.ja.md)を Key Attestation で足したもの。応答ごとに
+使い捨ての P-256 鍵を Android Keystore でアテストし、ID Token がその鍵の証明書チェーンを
 `fmt: "android-key"` のクレームとして運ぶ。画面・記録・プロトコルは pure のアプリのまま。
 アプリケーション ID は `jp.co.pendako.siop.applied`。
 
@@ -33,29 +33,32 @@ pure と applied のどちらのアプリも `openid:` を開く。**同時に�
 ## 足したもの
 
 pure のアプリは、`Application` が `SiopParts`(`android/app`)を実装していれば 2 つをそこから
-受け取り、そうでなければ自前のものを使う。`AppliedApplication` が渡すのは:
+受け取り、そうでなければ自前のものを使う。
 
-- **鍵** — pure のアプリと同じ作り方の `AndroidKeystoreIdentityKeys`(ES256 は端末に StrongBox が
-  あればその中、RS256 は通常のキーストア)。鍵を作る RP について `setAttestationChallenge` に
-  `H( H("siop-attestation") ‖ H(aud) )` を設定する。そのために siopkit は
-  `SiopIdentityKeys.createKey` に `client_id` を渡す
+識別子の鍵は pure の通常の生成処理を使う。pure の拡張ポイントは残してある。
+`AppliedApplication` が上書きするのは応答クレームだけ:
+
 - **応答に足すクレーム** — `ResponseClaims` が
   `{"https://github.com/j-eijima/siop/claims/attestation": {"fmt": "android-key", "x5c": [...]}}`
   を返す。`KeyStore.getCertificateChain` のチェーンを base64 で、葉から順に並べる。署名の前に
   集めるので、ほかのクレームと一緒に署名される。トークン自身が設定するクレームを置き換える
   追加クレームは siopkit が拒む
 
-チェーンを読めない応答は送らない。チェーンは鍵と一緒に一度だけ作られ、応答ごとに作るものはない。
+応答ごとに EC P-256 鍵を生成し、StrongBox が使えなければ pure の生成処理と同じフォールバックを使う。
+チャレンジは `H( H("siop-assertion") ‖ H(aud) ‖ H(sub) ‖ H(nonce) )`(SHA-256、UTF-8)。
+チェーン取得後は失敗時も含め使い捨て鍵を削除する。チェーンを読めない応答は送らない。
+識別子の署名鍵と `sub` は変わらない(ADR 0019)。
 
 ## テスト
 
-- `KeyAttestationTest`(`app/src/test/`)— `aud = "https://rp.example.com/clip/callback"` の
+- `KeyAttestationTest`(`app/src/test/`)— `aud = "https://rp.example.com/clip/callback"`、
+  `sub = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"`、`nonce = "n-0S6_WzA2Mj"` の
   チャレンジが、ほかの実装も固定しているベクタ
-  `25471e402eed664f2a63bff272d4e449ae3ec0b3618b75cc9ab7da78904935bf` になること。クレームの形と、
+  `b030305b63de2e4549fa186267d18e136c4f9be0f891cc9f9713bd18eaa51b4f` になること。クレームの形と、
   base64(base64url ではない)であること
 - `AttestedIdentityTest`(`app/src/androidTest/`)— pure のアプリのセッションを通して、ES256 と
-  RS256 の識別子がリクエストに応答する。トークンが siopkit の検証を通り、葉の公開鍵が `sub_jwk` で、
-  チェーンがルートまで検証でき、アテステーション拡張(OID 1.3.6.1.4.1.11129.2.1.17)が `aud` の
+  RS256 の識別子がリクエストに応答する。トークンが siopkit の検証を通り、葉の公開鍵が `sub_jwk` と異なり、
+  チェーンがルートまで検証でき、アテステーション拡張(OID 1.3.6.1.4.1.11129.2.1.17)が `aud`・`sub`・`nonce` の
   チャレンジを持ち、そのアプリケーション ID がこのアプリを指すことを確かめる
 
 ### RP 用のフィクスチャ
@@ -75,7 +78,8 @@ adb shell am instrument -w -e fixture true \
 adb shell run-as jp.co.pendako.siop.applied cat files/android-key-emulator.json
 ```
 
-ログにもタグ `SiopFixture` で分割して書き出す。
+ログにもタグ `SiopFixture` で分割して書き出す。新方式の出力には応答ごとのアテステーションを示す印が付く。
+再生成まで旧方式の fixture テストは理由を表示してスキップする。この変更時は sandbox で ADB が使えなかった。
 
 エミュレータのチェーンは Google のアテステーションルートではなく Google のテスト用ルートに
 行き着き、セキュリティレベルは Software、ブート状態は未検証。[applied/README.ja.md](../README.ja.md)

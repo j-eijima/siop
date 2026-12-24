@@ -32,7 +32,7 @@ describe("client data of the claim contract (applied/README.md)", () => {
   it("matches the shared test vector", async () => {
     assert.equal(hex(await appleAttestationClientDataHash(AUD, SUB)), "898f3a6d1d32980fafb60f6fd498b2421679ff61b8d5d6f01a91c6bda3be8d4c");
     assert.equal(hex(await appleAssertionClientDataHash(AUD, SUB, NONCE)), "b030305b63de2e4549fa186267d18e136c4f9be0f891cc9f9713bd18eaa51b4f");
-    assert.equal(hex(await androidAttestationChallenge(AUD)), "25471e402eed664f2a63bff272d4e449ae3ec0b3618b75cc9ab7da78904935bf");
+    assert.equal(hex(await androidAttestationChallenge(AUD, SUB, NONCE)), "b030305b63de2e4549fa186267d18e136c4f9be0f891cc9f9713bd18eaa51b4f");
   });
 });
 
@@ -183,14 +183,14 @@ describe("apple-appattest", () => {
 
 describe("android-key", () => {
   const apps = [{ packageName: PACKAGE, signingCertSha256: [SIGNING_CERT.toUpperCase()] }];
-  const options = (root, extra = {}) => ({ now: NOW, roots: { android: [root] }, android: { apps, ...extra } });
+  const options = (root, extra = {}) => ({ now: NOW, roots: { android: [root] }, android: { revokedSerials: [], apps, ...extra } });
 
   for (const [rootKind, leafKind] of [["RSA", "P-256"], ["P-384", "P-256"], ["RSA", "RSA"]]) {
     it(`passes every check for a genuine response (${rootKind} root, ${leafKind} leaf)`, async () => {
       const { payload, root } = await androidFixture({ rootKind, leafKind });
       const result = await verifyAttestationClaim(payload, options(root));
       assertFails(result);
-      assert.deepEqual(result.checks.map((c) => c.id), ["format", "chain", "root", "validity", "revocation", "app", "identity", "key", "device"]);
+      assert.deepEqual(result.checks.map((c) => c.id), ["format", "chain", "root", "validity", "revocation", "app", "identity", "device"]);
       assert.equal(checkFor(result, "app").actual, PACKAGE);
     });
   }
@@ -206,7 +206,7 @@ describe("android-key", () => {
 
   it("fails root against Google's real roots", async () => {
     const { payload } = await androidFixture();
-    assertFails(await verifyAttestationClaim(payload, { now: NOW, android: { apps } }), "root");
+    assertFails(await verifyAttestationClaim(payload, { now: NOW, android: { revokedSerials: [], apps } }), "root");
   });
 
   it("fails root against another root", async () => {
@@ -246,11 +246,35 @@ describe("android-key", () => {
     assertFails(await verifyAttestationClaim(payload, options(root)), "identity");
   });
 
-  it("fails key when the leaf key is not sub_jwk", async () => {
+  it("accepts a throwaway leaf different from sub_jwk", async () => {
     const { payload, root } = await androidFixture({ otherSubJwk: true });
-    const result = await verifyAttestationClaim(payload, options(root));
-    assertFails(result, "key");
-    assert.equal(checkFor(result, "key").actual.note, "otherKey");
+    assertFails(await verifyAttestationClaim(payload, options(root)));
+  });
+
+  for (const field of ["aud", "sub", "nonce"]) {
+    it(`rejects the challenge for wrong ${field}`, async () => {
+      const { payload, root } = await androidFixture();
+      payload[field] += "wrong";
+      assertFails(await verifyAttestationClaim(payload, options(root)), "identity");
+    });
+  }
+
+  for (const value of [undefined, null]) {
+    it(`fails closed for revokedSerials=${value}`, async () => {
+      const { payload, root } = await androidFixture();
+      const result = await verifyAttestationClaim(payload, options(root, { revokedSerials: value }));
+      assertFails(result, "revocation");
+      assert.equal(checkFor(result, "revocation").actual.note, "noStatusList");
+    });
+  }
+
+  it("requires an explicitly supplied status list, even if empty", async () => {
+    const { payload, root } = await androidFixture();
+    const config = options(root);
+    delete config.android.revokedSerials;
+    assertFails(await verifyAttestationClaim(payload, config), "revocation");
+    config.android.revokedSerials = [];
+    assertFails(await verifyAttestationClaim(payload, config));
   });
 
   for (const [title, description] of [
@@ -280,28 +304,32 @@ describe("android-key", () => {
     assert.equal(checkFor(result, "format").actual.note, "extensionNotInLeaf");
   });
 
-  it("checks validity of every certificate but the leaf", async () => {
+  it("checks intermediate validity", async () => {
     const { payload, root } = await androidFixture({ intermediateNotAfter: NOW - 60 });
     assertFails(await verifyAttestationClaim(payload, options(root)), "validity");
   });
 
-  it("leaves a factory chain's dates unchecked, but not an RKP chain's", async () => {
-    const factory = await androidFixture({ factoryRoot: true, intermediateNotAfter: NOW - 60 });
-    const result = await verifyAttestationClaim(factory.payload, options(factory.root));
-    assertFails(result);
-    assert.equal(checkFor(result, "validity").actual.note, "factoryNotChecked");
-
-    const rkp = await androidFixture({ factoryRoot: true, rkp: true, intermediateNotAfter: NOW - 60 });
-    assertFails(await verifyAttestationClaim(rkp.payload, options(rkp.root)), "validity");
+  it("checks factory and RKP chains, including the leaf and root", async () => {
+    for (const params of [
+      { factoryRoot: true, intermediateNotAfter: NOW - 60 },
+      { factoryRoot: true, rkp: true, intermediateNotAfter: NOW - 60 },
+      { leafNotAfter: NOW - 60 },
+    ]) {
+      const { payload, root } = await androidFixture(params);
+      assertFails(await verifyAttestationClaim(payload, options(root)), "validity");
+    }
+    const { payload, root } = await androidFixture();
+    const result = await verifyAttestationClaim(payload, options(root));
+    assert.equal(checkFor(result, "validity").actual.checked, 3);
   });
 });
 
 describe("verifyWithAttestation", () => {
   it("runs Section 7.5 first, then the claim", async () => {
     const { jwkThumbprint } = await import("../../../rp/public/siop-verify.js");
-    const { payload, root, leafKeys } = await androidFixture();
-    const idToken = await signIDToken(payload, leafKeys.privateKey, jwkThumbprint);
-    const attestationOptions = { now: NOW, roots: { android: [root] }, android: { apps: [{ packageName: PACKAGE, signingCertSha256: [SIGNING_CERT] }] } };
+    const { payload, root, identityKeys } = await androidFixture({ tokenSubject: true });
+    const idToken = await signIDToken(payload, identityKeys.privateKey, jwkThumbprint);
+    const attestationOptions = { now: NOW, roots: { android: [root] }, android: { revokedSerials: [], apps: [{ packageName: PACKAGE, signingCertSha256: [SIGNING_CERT] }] } };
     const result = await verifyWithAttestation(idToken, { audience: AUD, nonce: NONCE, alg: "ES256", now: NOW }, attestationOptions);
     assert.equal(result.selfIssued.ok, true, JSON.stringify(result.selfIssued.checks));
     assertFails(result.attestation);
@@ -315,7 +343,7 @@ describe("verifyWithAttestation", () => {
 
 const REAL = new URL("./fixtures/android-key-emulator.json", import.meta.url);
 
-describe("a real Key Attestation chain from the emulator", { skip: !existsSync(REAL) && "fixture not present" }, () => {
+describe("a real Key Attestation chain from the emulator", () => {
   /// The fixture may hold an ID Token, its payload, or the claim alone.
   function payloadOf(fixture) {
     if (fixture.payload) return fixture.payload;
@@ -325,7 +353,11 @@ describe("a real Key Attestation chain from the emulator", { skip: !existsSync(R
     return { aud: fixture.aud ?? AUD, sub: fixture.sub ?? SUB, sub_jwk: fixture.sub_jwk, [ATTESTATION_CLAIM]: claim };
   }
 
-  it("passes Section 7.5, parses and chains, and fails only at root and device", async () => {
+  it("passes Section 7.5, parses and chains, and fails only at root and device", {
+    skip: !existsSync(REAL) ? "fixture not present"
+      : JSON.parse(readFileSync(REAL, "utf8")).perResponseAttestation !== true
+        && "stale identity-key fixture; regenerate with -e fixture true (ADB unavailable: sandbox socket permission denied)",
+  }, async () => {
     const fixture = JSON.parse(readFileSync(REAL, "utf8"));
     const payload = payloadOf(fixture);
     // Verified at the token's own iat: the chain is short-lived.
@@ -335,11 +367,11 @@ describe("a real Key Attestation chain from the emulator", { skip: !existsSync(R
     const apps = [{ packageName: "jp.co.pendako.siop.applied", signingCertSha256: ["8498f3e88f07b4dd8b51a671d9301d709bd9e974927aeee53d4157fbc54b3d98"] }];
     let result;
     if (fixture.id_token) {
-      const both = await verifyWithAttestation(fixture.id_token, { audience: fixture.aud ?? AUD, nonce: fixture.nonce ?? NONCE, alg: "ES256", now }, { now, android: { apps } });
+      const both = await verifyWithAttestation(fixture.id_token, { audience: fixture.aud ?? AUD, nonce: fixture.nonce ?? NONCE, alg: "ES256", now }, { now, android: { revokedSerials: [], apps } });
       assert.equal(both.selfIssued.ok, true, JSON.stringify(both.selfIssued.checks));
       result = both.attestation;
     } else {
-      result = await verifyAttestationClaim(payload, { now, android: { apps } });
+      result = await verifyAttestationClaim(payload, { now, android: { revokedSerials: [], apps } });
     }
     const shown = JSON.stringify(result.checks, null, 1);
     assert.equal(result.fmt, "android-key", shown);
@@ -347,8 +379,7 @@ describe("a real Key Attestation chain from the emulator", { skip: !existsSync(R
     // software on an unverified, unlocked boot: those two fail, nothing else.
     assertFails(result, "root", "device");
     assert.equal(checkFor(result, "root").actual.note, "untrustedRoot");
-    assert.equal(checkFor(result, "identity").actual, hex(await androidAttestationChallenge(payload.aud)));
-    assert.equal(checkFor(result, "key").actual.note, "sameKey");
+    assert.equal(checkFor(result, "identity").actual, hex(await androidAttestationChallenge(payload.aud, payload.sub, payload.nonce)));
     assert.equal(checkFor(result, "format").actual.attestationVersion, 400);
     assert.deepEqual(checkFor(result, "device").actual,
       { note: "device", securityLevel: "Software", verifiedBootState: "Unverified", deviceLocked: false, list: "softwareEnforced" });

@@ -40,7 +40,7 @@ App Attest はトークンに署名する Secure Enclave の鍵を証明でき�
 | メンバー | 値 |
 |---|---|
 | `key_id` | App Attest の鍵 ID。`DCAppAttestService` が返す base64 のまま |
-| `attestation` | attestation object の base64url。鍵を作ったときに一度だけ作り、毎回の応答に付ける。RP は状態を持たずに検証できる |
+| `attestation` | attestation object の base64url。鍵を証明したときのものを保存し、毎回の応答に付ける。RP は状態を持たずに検証できる。証明書が期限切れになる前に、SIOP アプリが新しい App Attest の鍵を作って証明し直す([0019](../docs/decisions/0019-attestation-made-per-response.md)) |
 | `assertion` | この応答のために作った assertion の base64url |
 
 client data hash は次のとおり。`H` は SHA-256、`‖` は 32 バイトのダイジェストの連結。
@@ -52,15 +52,16 @@ client data hash は次のとおり。`H` は SHA-256、`‖` は 32 バイト�
 
 #### `fmt: "android-key"`(Android)
 
-Key Attestation は識別子の署名鍵そのものを証明するので、クレームはその鍵の証明書チェーンだけで、
-応答ごとに作るものは無い。`nonce` は ID Token 自身の署名が守る。
+SIOP アプリは応答ごとに Android Keystore で使い捨ての鍵を作り、attestation challenge を設定して、
+その鍵の証明書チェーンを送ってから鍵を捨てる。識別子の署名鍵は証明しない。一度作ったチェーンは
+期限切れになり、署名鍵を作り直すと `sub` が変わってしまうため([0019](../docs/decisions/0019-attestation-made-per-response.md))。
 
 | メンバー | 値 |
 |---|---|
 | `x5c` | DER 証明書の base64(base64url ではない)の配列。葉が先頭で、`KeyStore.getCertificateChain` が返す順 |
 
-鍵を生成するときに設定する attestation challenge は `H( H("siop-attestation") ‖ H(aud) )`。
-鍵はまだ無いので `sub` は入れられないが、葉の公開鍵が `sub_jwk` になる。
+attestation challenge は iOS の assertion の client data と同じハッシュ:
+`H( H("siop-assertion") ‖ H(aud) ‖ H(sub) ‖ H(nonce) )`。
 
 ### RP が確かめること
 
@@ -68,10 +69,10 @@ Key Attestation は識別子の署名鍵そのものを証明するので、ク�
 
 | | apple-appattest | android-key |
 |---|---|---|
-| チェーン | Apple の App Attest ルートまで | Google のアテステーションのルートまで。どの証明書も Google の失効リストに無い |
+| チェーン | Apple の App Attest ルートまで。応答の時点で有効 | Google のアテステーションのルートまで。応答の時点で有効。どの証明書も Google の失効リストに無い。失効リストは RP が渡す必要があり、無ければ失格 |
 | どのアプリか | `rpIdHash` が、受け入れる `TEAMID.bundle.id` の SHA-256 | `attestationApplicationId` が、受け入れるパッケージ名と署名証明書のダイジェストを示す |
-| 識別子との結び付き | attestation の client data hash が上のとおり。`key_id` が葉の公開鍵の SHA-256 | 葉の公開鍵が `sub_jwk` |
-| 応答との結び付き | 証明された鍵による、`authenticatorData ‖ assertion の client data hash` への署名 | ID Token の署名 |
+| 識別子との結び付き | attestation の client data hash が上のとおり。`key_id` が葉の公開鍵の SHA-256 | challenge が `sub` を含む |
+| 応答との結び付き | 証明された鍵による、`authenticatorData ‖ assertion の client data hash` への署名 | challenge が `aud` と `nonce` を含む |
 | 端末 | `aaguid` が `appattest`(本番)か `appattestdevelop`(開発。設定したときだけ受け入れる) | `verifiedBootState` が VERIFIED。セキュリティレベルが TEE か StrongBox |
 
 受け入れるアプリの一覧は、RP 自身の設定として持つ。

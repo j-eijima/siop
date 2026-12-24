@@ -1,5 +1,7 @@
 # 0018 — The request leg is covered by attesting the app that answered, not by routing
 
+Superseded in part by [0019](0019-attestation-made-per-response.md): the Android binding.
+
 ## Context
 
 Core Section 7 sends the request to `openid:`, a custom scheme. Neither iOS nor Android guarantees

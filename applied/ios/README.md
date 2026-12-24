@@ -29,6 +29,9 @@ signed inside the ID Token ([0018](../../docs/decisions/0018-request-leg-covered
   (`DCAppAttestService.generateKey`) and attested over the attestation client data hash. Its key
   ID and attestation object are kept in the Keychain, one item per identity keyed by the
   identity's id, on this device only
+- **Before reuse**, parse every `x5c` certificate in the stored CBOR object. If any is expired,
+  not yet valid, within one day of expiry, or unreadable, generate and attest a new App Attest key
+  and replace its stored record. The identity signing key and `sub` never change (ADR 0019)
 - **Every response** carries that key ID and attestation, and an assertion made now over the
   assertion client data hash, which covers `aud`, `sub` and `nonce`
 - **A key App Attest no longer knows** — after the app is reinstalled, say, when the Keychain
@@ -59,5 +62,6 @@ xcodebuild -project SIOPApplied.xcodeproj -scheme SIOPAppliedIdP \
 
 The other schemes build the same way. `SIOPAppliedIdPTests` pins the client data hashes to the test
 vector every implementation must agree on, checks the claim's members, and round-trips the stored
-key record. App Attest itself works only on a real device, so the attestation and assertion are not
+key record. Synthetic certificate/CBOR tests cover expiry, the one-day boundary, intermediate
+expiry, and malformed data without live App Attest calls. App Attest itself works only on a real device, so the attestation and assertion are not
 exercised by any test.
