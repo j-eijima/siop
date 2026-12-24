@@ -18,6 +18,33 @@ import org.junit.Test
 
 class KeyAttestationTest {
     @Test
+    fun previewExposesAttestationBeforeApprovalWithoutKeystoreWork() {
+        val provider = KeyAttestation.responseClaims()
+        val session = AuthenticationSession(SiopIdentityStore.ephemeral(), provider)
+        session.receive("openid://?response_type=id_token&scope=openid&nonce=n1&client_id=https%3A%2F%2Frp.example%2Fcb")
+        val request = (session.phase as AuthenticationSession.Phase.Consent).request
+        // Resource resolution is injected so this JVM test needs no Android runtime.
+        val descriptions = mapOf(
+            R.string.attestation_preview to "Localized challenge disclosure",
+            R.string.attestation_chain_preview to "Localized certificate chain disclosure",
+        )
+
+        assertEquals(
+            listOf(
+                ResponseClaims.PreviewRow(KeyAttestation.CLAIM, descriptions.getValue(R.string.attestation_preview)),
+                ResponseClaims.PreviewRow("${KeyAttestation.CLAIM}.fmt", "android-key"),
+                ResponseClaims.PreviewRow("${KeyAttestation.CLAIM}.x5c", descriptions.getValue(R.string.attestation_chain_preview)),
+            ),
+            session.responseClaims.preview(request, descriptions::getValue),
+        )
+        assertTrue(session.identities.isEmpty())
+        assertTrue(session.phase is AuthenticationSession.Phase.Consent)
+        assertTrue(ResponseClaims.NONE.preview(request) { error("No strings needed") }.isEmpty())
+        val claimsOnly = ResponseClaims { _, _, _ -> kotlinx.serialization.json.JsonObject(emptyMap()) }
+        assertTrue(claimsOnly.preview(request) { error("No strings needed") }.isEmpty())
+    }
+
+    @Test
     fun suspendedClaimsDeliverAfterGatheringOrAreDiscardedAfterReset() = runBlocking {
         for (reset in listOf(false, true)) {
             val started = CompletableDeferred<Unit>()

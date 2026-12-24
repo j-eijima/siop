@@ -114,4 +114,6 @@
     <string name="failure_could_not_create">Could not create the identity: %1$s</string>
     <string name="failure_could_not_save">Could not save: %1$s</string>
     <string name="failure_could_not_delete">Could not delete: %1$s</string>
+    <string name="origin_rp_supplied">RP-supplied</string>
+    <string name="origin_device_produced">Device-produced</string>
 </resources>

@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -257,6 +258,8 @@ private fun PreviewPanel(session: AuthenticationSession, request: AuthorizationR
     val jwk = signer?.let { session.publicKeys[it.id] }
     val minutes = (SelfIssuedIdToken.LIFETIME_SECONDS / 60).toInt()
     val otherScopes = request.scope.filter { it != "openid" }
+    val resources = LocalResources.current
+    val additionalClaims = session.responseClaims.preview(request) { resources.getString(it) }
 
     Panel(
         title = stringResource(R.string.preview_title),
@@ -306,6 +309,16 @@ private fun PreviewPanel(session: AuthenticationSession, request: AuthorizationR
             stringResource(R.string.origin_at_signing),
             ValueSource.Fixed,
         )
+
+        additionalClaims.forEach { claim ->
+            val fromRp = claim.origin == ResponseClaims.Origin.RP
+            ClaimRow(
+                claim.name,
+                claim.value,
+                stringResource(if (fromRp) R.string.origin_rp_supplied else R.string.origin_device_produced),
+                if (fromRp) ValueSource.Request else ValueSource.Fixed,
+            )
+        }
 
         SourceLegend()
         Text(

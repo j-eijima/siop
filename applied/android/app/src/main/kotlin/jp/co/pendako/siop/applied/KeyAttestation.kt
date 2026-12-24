@@ -7,6 +7,8 @@ import java.security.MessageDigest
 import java.security.ProviderException
 import java.util.UUID
 import java.util.Base64
+import jp.co.pendako.siop.AuthorizationRequest
+import jp.co.pendako.siop.SiopIdentity
 import jp.co.pendako.siop.SiopError
 import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.app.AndroidKeystoreIdentityKeys
@@ -40,16 +42,28 @@ object KeyAttestation {
 
     /** Suspend provider run on Dispatchers.IO by the session; keystore work never blocks consent UI.
      * Reuse the pure generator's P-256 StrongBox fallback, without changing identity keys. */
-    fun responseClaims(): ResponseClaims = ResponseClaims { request, _, subject ->
-        val alias = "jp.co.pendako.siop.applied.attestation.${UUID.randomUUID()}"
-        val keys = AndroidKeystoreIdentityKeys { _ ->
-            setAttestationChallenge(challenge(request.clientId, subject, request.nonce))
-        }
-        try {
-            keys.createKey(alias, SigningAlgorithm.ES256, request.clientId)
-            claim(chain(alias))
-        } finally {
-            keys.removeKey(alias)
+    fun responseClaims(): ResponseClaims = object : ResponseClaims {
+        override fun preview(request: AuthorizationRequest, string: (Int) -> String) = listOf(
+            ResponseClaims.PreviewRow(CLAIM, string(R.string.attestation_preview)),
+            ResponseClaims.PreviewRow("$CLAIM.fmt", FORMAT),
+            ResponseClaims.PreviewRow("$CLAIM.x5c", string(R.string.attestation_chain_preview)),
+        )
+
+        override suspend fun claims(
+            request: AuthorizationRequest,
+            identity: SiopIdentity,
+            subject: String,
+        ): JsonObject {
+            val alias = "jp.co.pendako.siop.applied.attestation.${UUID.randomUUID()}"
+            val keys = AndroidKeystoreIdentityKeys { _ ->
+                setAttestationChallenge(challenge(request.clientId, subject, request.nonce))
+            }
+            return try {
+                keys.createKey(alias, SigningAlgorithm.ES256, request.clientId)
+                claim(chain(alias))
+            } finally {
+                keys.removeKey(alias)
+            }
         }
     }
 

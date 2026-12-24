@@ -29,7 +29,7 @@ import kotlinx.serialization.json.JsonObject
  */
 class AuthenticationSession(
     private val store: SiopIdentityStore,
-    private val responseClaims: ResponseClaims = ResponseClaims.NONE,
+    val responseClaims: ResponseClaims = ResponseClaims.NONE,
     private val onPendingChange: (String?) -> Unit = {},
 ) {
 
@@ -258,11 +258,22 @@ class AuthenticationSession(
  * Claims to add to a response, beyond the ones Section 7.4 requires, which
  * that section allows. Asked for each response just before it is signed,
  * with the request, the identity answering it and that identity's `sub`. It
- * cannot replace a claim the token sets itself. Invoked on Dispatchers.IO;
+ * cannot replace a claim the token sets itself. claims() runs on Dispatchers.IO;
  * implementations must not touch UI/session state. Approval resumes on the
  * caller (UI) coroutine, and discards results after any session transition.
  */
 fun interface ResponseClaims {
+    enum class Origin { RP, Device }
+
+    data class PreviewRow(val name: String, val value: String, val origin: Origin = Origin.Device)
+
+    /**
+     * Describes additions before approval, without creating keys or gathering claims.
+     * Called on the UI thread; must be quick and side-effect free. [string] resolves
+     * provider-owned string resources in the screen's locale; protocol values stay literal.
+     */
+    fun preview(request: AuthorizationRequest, string: (Int) -> String): List<PreviewRow> = emptyList()
+
     suspend fun claims(request: AuthorizationRequest, identity: SiopIdentity, subject: String): JsonObject
 
     companion object {

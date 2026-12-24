@@ -106,4 +106,6 @@
     <string name="failure_could_not_create">識別子を作成できませんでした: %1$s</string>
     <string name="failure_could_not_save">保存できませんでした: %1$s</string>
     <string name="failure_could_not_delete">削除できませんでした: %1$s</string>
+    <string name="origin_rp_supplied">RP からの値</string>
+    <string name="origin_device_produced">端末が生成する値</string>
 </resources>

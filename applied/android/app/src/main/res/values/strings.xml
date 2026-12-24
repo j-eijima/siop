@@ -2,4 +2,6 @@
 <!-- Replaces the pure app's name, so the two can be told apart. -->
 <resources>
     <string name="app_name">SIOP Applied</string>
+    <string name="attestation_preview">Key attestation will be added at signing. Its challenge binds aud (from client_id), sub (from the identity public key), and nonce (from the request).</string>
+    <string name="attestation_chain_preview">After approval, a fresh Android Keystore key will be created and its certificate chain sent to the RP. The chain identifies this app’s package and signing certificate, and reports the device’s security level and boot state. The exact certificates are not available until the key is created.</string>
 </resources>

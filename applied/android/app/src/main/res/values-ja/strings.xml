@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SIOP Applied</string>
+    <string name="attestation_preview">署名時に鍵のアテステーションを追加します。そのチャレンジは aud（client_id 由来）、sub（識別子の公開鍵由来）、nonce（リクエスト由来）を結び付けます。</string>
+    <string name="attestation_chain_preview">承認後に Android Keystore で新しい鍵を作成し、その証明書チェーンを RP に送信します。チェーンには、このアプリのパッケージと署名証明書、および端末のセキュリティレベルと起動状態が記載されます。実際の証明書は鍵を作成するまで取得できません。</string>
 </resources>

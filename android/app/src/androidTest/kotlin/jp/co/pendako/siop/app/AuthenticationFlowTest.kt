@@ -27,6 +27,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.net.URLEncoder
 import java.util.Locale
+import jp.co.pendako.siop.AuthorizationRequest
+import jp.co.pendako.siop.SiopIdentity
 import jp.co.pendako.siop.SelfIssuedIdTokenValidator
 import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.SiopIdentityStore
@@ -86,6 +88,43 @@ class AuthenticationFlowTest {
             })[SessionModel::class.java]
         }
         composeRule.setContent { English { SiopTheme { RootScreen(model, onRespond) } } }
+    }
+
+    @Test
+    fun providerPreviewIsShownWithOriginsBeforeApproval() {
+        var claimsCalled = false
+        val provider = object : ResponseClaims {
+            override fun preview(request: AuthorizationRequest, string: (Int) -> String) = listOf(
+                ResponseClaims.PreviewRow("example.device", "Device disclosure for ${request.clientId}"),
+                ResponseClaims.PreviewRow("example.rp", request.nonce, ResponseClaims.Origin.RP),
+            )
+
+            override suspend fun claims(
+                request: AuthorizationRequest,
+                identity: SiopIdentity,
+                subject: String,
+            ): JsonObject {
+                claimsCalled = true
+                return JsonObject(emptyMap())
+            }
+        }
+        val session = AuthenticationSession(SiopIdentityStore.ephemeral(), provider)
+        session.receive(requestUrl)
+        var delivered = false
+        show(session) { delivered = true; true }
+
+        composeRule.onNodeWithText("example.device").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Device disclosure for $clientId").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Device-produced").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("example.rp").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("RP-supplied").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("approve").assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertTrue(session.phase is AuthenticationSession.Phase.Consent)
+            assertTrue(session.identities.isEmpty())
+            assertTrue(!claimsCalled)
+            assertTrue(!delivered)
+        }
     }
 
     @Test
@@ -193,6 +232,9 @@ class AuthenticationFlowTest {
     @Test
     fun consentShowsTheRequestAndWhatWillBeSigned() {
         show(session())
+
+        composeRule.onNodeWithText("Device-produced").assertDoesNotExist()
+        composeRule.onNodeWithText("RP-supplied").assertDoesNotExist()
 
         composeRule.onAllNodesWithText(clientId).onFirst().assertIsDisplayed()
         composeRule.onNodeWithText("openid profile").performScrollTo().assertIsDisplayed()
