@@ -12,6 +12,10 @@ import jp.co.pendako.siop.SiopIdentityRecords
 import jp.co.pendako.siop.SiopIdentityStore
 import jp.co.pendako.siop.SiopKeyProvider
 import jp.co.pendako.siop.SiopKeyStore
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -81,7 +85,7 @@ class AuthenticationSessionTest {
     fun theFirstAnswerToAnRpCreatesOneIdentityAndSignsAsIt() {
         val deliveries = Deliveries()
         val session = AuthenticationSession(SiopIdentityStore.ephemeral())
-        session.approve(consent(session), null, deliveries::deliver)
+        runBlocking { session.approve(consent(session), null, deliveries::deliver) }
 
         val identity = session.identities.single()
         assertEquals(clientId, identity.clientId)
@@ -96,7 +100,7 @@ class AuthenticationSessionTest {
         val personal = session.createIdentity(clientId, SigningAlgorithm.RS256, "個人用", "")!!
         val testing = session.createIdentity(clientId, SigningAlgorithm.RS256, "テスト用", "")!!
 
-        session.approve(consent(session), testing, deliveries::deliver)
+        runBlocking { session.approve(consent(session), testing, deliveries::deliver) }
 
         assertEquals(session.subjectOf(testing), subjectIn(deliveries.urls.single()))
         assertNotEquals(session.subjectOf(personal), session.subjectOf(testing))
@@ -110,7 +114,7 @@ class AuthenticationSessionTest {
         val session = AuthenticationSession(SiopIdentityStore.ephemeral())
         val other = session.createIdentity("https://other.example/cb", SigningAlgorithm.RS256, "別の RP", "")!!
 
-        session.approve(consent(session), other, deliveries::deliver)
+        runBlocking { session.approve(consent(session), other, deliveries::deliver) }
 
         assertTrue("別の RP の識別子で応答しようとしている", session.phase is AuthenticationSession.Phase.Failed)
         assertTrue("別の RP の識別子で応答を送っている", deliveries.urls.isEmpty())
@@ -122,7 +126,7 @@ class AuthenticationSessionTest {
         session.createIdentity(clientId, SigningAlgorithm.RS256, "a", "")!!
         val b = session.createIdentity(clientId, SigningAlgorithm.RS256, "b", "")!!
 
-        session.approve(consent(session), b, Deliveries()::deliver)
+        runBlocking { session.approve(consent(session), b, Deliveries()::deliver) }
 
         assertEquals(b.id, session.identitiesFor(clientId).first().id)
     }
@@ -148,7 +152,7 @@ class AuthenticationSessionTest {
         val stale = session.createIdentity(clientId, SigningAlgorithm.RS256, "before", "")!!
         session.relabel(stale, "after", "")
 
-        session.approve(consent(session), stale, Deliveries()::deliver)
+        runBlocking { session.approve(consent(session), stale, Deliveries()::deliver) }
 
         assertEquals("after", session.identities.single().label)
     }
@@ -233,7 +237,7 @@ class AuthenticationSessionTest {
         val request = consent(session)
         assertNull("読めない鍵の識別子に sub が付いている", session.subjectOf(session.identities.single()))
 
-        session.approve(request, null, deliveries::deliver)
+        runBlocking { session.approve(request, null, deliveries::deliver) }
 
         assertTrue("読めない識別子の代わりに新しい識別子で応答しようとしている", session.phase is AuthenticationSession.Phase.Failed)
         assertEquals("代わりの識別子を作っている", 1, session.identities.size)
@@ -282,7 +286,7 @@ class AuthenticationSessionTest {
         val session = AuthenticationSession(SiopIdentityStore.ephemeral())
         val rs = session.createIdentity(clientId, SigningAlgorithm.RS256, "RSA", "")!!
 
-        session.approve(es256Consent(session), null, deliveries::deliver)
+        runBlocking { session.approve(es256Consent(session), null, deliveries::deliver) }
 
         assertTrue(session.phase is AuthenticationSession.Phase.Sent)
         val created = session.identities.single { it.id != rs.id }
@@ -300,7 +304,7 @@ class AuthenticationSessionTest {
         val session = AuthenticationSession(SiopIdentityStore.ephemeral())
         val rs = session.createIdentity(clientId, SigningAlgorithm.RS256, "RSA", "")!!
 
-        session.approve(es256Consent(session), rs, deliveries::deliver)
+        runBlocking { session.approve(es256Consent(session), rs, deliveries::deliver) }
 
         assertEquals(AuthenticationSession.Phase.Failed(Failure.SignsOnly("RS256", "ES256")), session.phase)
         assertTrue(deliveries.urls.isEmpty())
@@ -315,7 +319,7 @@ class AuthenticationSessionTest {
         session.createIdentity(clientId, SigningAlgorithm.RS256, "RSA", "")!!
         keys.forget()
 
-        session.approve(es256Consent(session), null, Deliveries()::deliver)
+        runBlocking { session.approve(es256Consent(session), null, Deliveries()::deliver) }
 
         assertTrue(session.phase is AuthenticationSession.Phase.Sent)
     }
@@ -345,7 +349,7 @@ class AuthenticationSessionTest {
         val request = consent(session)
         assertEquals(requestUrl(), kept.last())
 
-        session.approve(request, null, Deliveries()::deliver)
+        runBlocking { session.approve(request, null, Deliveries()::deliver) }
         assertNull("応答済みのリクエストを残している", kept.last())
 
         session.receive(requestUrl(nonce = "n2"))
@@ -362,7 +366,7 @@ class AuthenticationSessionTest {
     @Test
     fun aRedirectNothingOpensIsReportedAsUndeliverable() {
         val session = AuthenticationSession(SiopIdentityStore.ephemeral())
-        session.approve(consent(session), null, Deliveries(opens = false)::deliver)
+        runBlocking { session.approve(consent(session), null, Deliveries(opens = false)::deliver) }
 
         assertTrue("渡せなかったことが報告されていない", session.phase is AuthenticationSession.Phase.Undeliverable)
     }
@@ -390,7 +394,7 @@ class AuthenticationSessionTest {
         })
         val deliveries = Deliveries()
 
-        session.approve(consent(session), null, deliveries::deliver)
+        runBlocking { session.approve(consent(session), null, deliveries::deliver) }
 
         val token = deliveries.urls.single().substringAfter("#id_token=").substringBefore("&")
         val claims = SelfIssuedIdTokenValidator.validate(token, clientId, "n1")
@@ -398,6 +402,73 @@ class AuthenticationSessionTest {
         val (identity, subject) = asked.single()
         assertEquals(session.identitiesFor(clientId).single().id, identity.id)
         assertEquals(claims.getValue("sub").jsonPrimitive.content, subject)
+    }
+
+    @Test
+    fun slowClaimsShowDeliveringAndResumeOnTheCaller() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val caller = Thread.currentThread()
+        val session = AuthenticationSession(SiopIdentityStore.ephemeral(), ResponseClaims { _, _, _ ->
+            assertNotEquals(caller, Thread.currentThread())
+            started.complete(Unit)
+            release.await()
+            JsonObject(emptyMap())
+        })
+        val deliveries = Deliveries()
+        val request = consent(session)
+        val approval = launch {
+            session.approve(request, null) {
+                assertEquals(caller, Thread.currentThread())
+                deliveries.deliver(it)
+            }
+        }
+        try {
+            withTimeout(5000) { started.await() }
+            assertEquals(AuthenticationSession.Phase.Delivering(clientId), session.phase)
+            assertTrue(deliveries.urls.isEmpty())
+            // Duplicate approval while gathering cannot send a second response.
+            session.approve(request, null, deliveries::deliver)
+            release.complete(Unit)
+            withTimeout(5000) { approval.join() }
+            assertEquals(1, deliveries.urls.size)
+            assertTrue(session.phase is AuthenticationSession.Phase.Sent)
+        } finally {
+            release.complete(Unit)
+            approval.cancel()
+        }
+    }
+
+    @Test
+    fun movingOnDuringGatheringDiscardsSuccessAndFailure() = runBlocking {
+        for (fail in listOf(false, true)) {
+            for (replace in listOf(false, true)) {
+                val started = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                val session = AuthenticationSession(SiopIdentityStore.ephemeral(), ResponseClaims { _, _, _ ->
+                    started.complete(Unit)
+                    release.await()
+                    if (fail) throw SiopError.Storage("old failure")
+                    JsonObject(emptyMap())
+                })
+                val deliveries = Deliveries()
+                val request = consent(session)
+                val approval = launch { session.approve(request, null, deliveries::deliver) }
+                try {
+                    withTimeout(5000) { started.await() }
+                    session.reset()
+                    if (replace) session.receive(requestUrl("n2"))
+                    val expected = session.phase
+                    release.complete(Unit)
+                    withTimeout(5000) { approval.join() }
+                    assertTrue(deliveries.urls.isEmpty())
+                    assertEquals(expected, session.phase)
+                } finally {
+                    release.complete(Unit)
+                    approval.cancel()
+                }
+            }
+        }
     }
 
     /** No response leaves without the claims it was meant to carry. */
@@ -408,7 +479,7 @@ class AuthenticationSessionTest {
         })
         val deliveries = Deliveries()
 
-        session.approve(consent(session), null, deliveries::deliver)
+        runBlocking { session.approve(consent(session), null, deliveries::deliver) }
 
         assertTrue(deliveries.urls.isEmpty())
         assertEquals(AuthenticationSession.Phase.Failed(Failure.Storage("no chain")), session.phase)
@@ -421,7 +492,7 @@ class AuthenticationSessionTest {
         })
         val deliveries = Deliveries()
 
-        session.approve(consent(session), null, deliveries::deliver)
+        runBlocking { session.approve(consent(session), null, deliveries::deliver) }
 
         assertTrue(deliveries.urls.isEmpty())
         assertTrue(session.phase is AuthenticationSession.Phase.Failed)

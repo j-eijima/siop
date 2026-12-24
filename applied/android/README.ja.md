@@ -44,6 +44,12 @@ pure のアプリは、`Application` が `SiopParts`(`android/app`)を実装し�
   集めるので、ほかのクレームと一緒に署名される。トークン自身が設定するクレームを置き換える
   追加クレームは siopkit が拒む
 
+拡張ポイントのシグネチャは
+`suspend fun ResponseClaims.claims(request: AuthorizationRequest, identity: SiopIdentity, subject: String): JsonObject`。
+セッションが `Dispatchers.IO` で呼ぶため、キーストアの attestation は同意画面の UI を止めない。
+取得中は `Phase.Delivering` で処理中の表示になり、取得後は UI コルーチンで承認処理を再開する。
+リセットや別のリクエストの受信後は、古い結果や失敗を破棄し、応答を送らない。
+
 応答ごとに EC P-256 鍵を生成し、StrongBox が使えなければ pure の生成処理と同じフォールバックを使う。
 チャレンジは `H( H("siop-assertion") ‖ H(aud) ‖ H(sub) ‖ H(nonce) )`(SHA-256、UTF-8)。
 チェーン取得後は失敗時も含め使い捨て鍵を削除する。チェーンを読めない応答は送らない。

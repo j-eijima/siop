@@ -40,6 +40,7 @@ android {
 }
 
 dependencies {
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
     // The same as android/app/build.gradle.kts.
     api(project(":siopkit"))
     implementation(platform("androidx.compose:compose-bom:2025.09.00"))

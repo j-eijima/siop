@@ -90,7 +90,7 @@ export function decodeCBOR(input) {
   const bytes = toBytes(input);
   let offset = 0;
   const need = (n) => {
-    if (offset + n > bytes.length) throw new RangeError("cbor: truncated");
+    if (n > bytes.length - offset) throw new RangeError("cbor: truncated");
   };
   const uint = (info) => {
     if (info < 24) return info;
@@ -121,10 +121,14 @@ export function decodeCBOR(input) {
       }
       case 4: {
         const length = uint(info);
-        return Array.from({ length }, () => item(depth + 1));
+        need(length); // Every element needs at least one encoded byte.
+        const array = [];
+        for (let i = 0; i < length; i++) array.push(item(depth + 1));
+        return array;
       }
       case 5: {
         const length = uint(info);
+        need(length * 2); // A key and a value each need at least one byte.
         const map = new Map();
         for (let i = 0; i < length; i++) {
           const key = item(depth + 1);
@@ -150,11 +154,16 @@ export function decodeCBOR(input) {
 
 /// One TLV: class (0 universal, 2 context), constructed, tag number, and the
 /// content as a view. `der` is the whole encoding, for byte comparisons.
-export function readDER(input, start = 0, end = input.length) {
+export function readDER(input, start = 0, end) {
   const bytes = toBytes(input);
+  end ??= bytes.length;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)
+      || start < 0 || end < start || end > bytes.length) {
+    throw new RangeError("der: invalid bounds");
+  }
   let offset = start;
   const need = (n) => {
-    if (offset + n > end) throw new RangeError("der: truncated");
+    if (n > end - offset) throw new RangeError("der: truncated");
   };
   need(2);
   const first = bytes[offset++];

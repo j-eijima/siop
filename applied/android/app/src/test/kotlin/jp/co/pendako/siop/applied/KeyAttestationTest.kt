@@ -1,6 +1,15 @@
 package jp.co.pendako.siop.applied
 
 import java.util.Base64
+import jp.co.pendako.siop.SiopIdentityStore
+import jp.co.pendako.siop.SelfIssuedIdTokenValidator
+import jp.co.pendako.siop.app.AuthenticationSession
+import jp.co.pendako.siop.app.ResponseClaims
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertTrue
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -8,6 +17,43 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class KeyAttestationTest {
+    @Test
+    fun suspendedClaimsDeliverAfterGatheringOrAreDiscardedAfterReset() = runBlocking {
+        for (reset in listOf(false, true)) {
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val expected = KeyAttestation.claim(listOf(byteArrayOf(1, 2, 3)))
+            val session = AuthenticationSession(SiopIdentityStore.ephemeral(), ResponseClaims { _, _, _ ->
+                started.complete(Unit)
+                release.await()
+                expected
+            })
+            session.receive("openid://?response_type=id_token&scope=openid&nonce=n1&client_id=https%3A%2F%2Frp.example%2Fcb")
+            val request = (session.phase as AuthenticationSession.Phase.Consent).request
+            val deliveries = mutableListOf<String>()
+            val approval = launch { session.approve(request, null) { deliveries += it; true } }
+            try {
+                withTimeout(5000) { started.await() }
+                assertTrue(session.phase is AuthenticationSession.Phase.Delivering)
+                assertTrue(deliveries.isEmpty())
+                if (reset) session.reset()
+                release.complete(Unit)
+                withTimeout(5000) { approval.join() }
+                if (reset) {
+                    assertEquals(AuthenticationSession.Phase.Idle, session.phase)
+                    assertTrue(deliveries.isEmpty())
+                } else {
+                    val token = deliveries.single().substringAfter("#id_token=").substringBefore("&")
+                    val claims = SelfIssuedIdTokenValidator.validate(token, request.clientId, request.nonce)
+                    assertEquals(expected[KeyAttestation.CLAIM], claims[KeyAttestation.CLAIM])
+                }
+            } finally {
+                release.complete(Unit)
+                approval.cancel()
+            }
+        }
+    }
+
     /** The vector applied/README.md's other implementations pin too. */
     @Test
     fun theChallengeIsTheSharedVector() {

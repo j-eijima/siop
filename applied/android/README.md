@@ -45,6 +45,12 @@ Identity keys use the pure app's plain generation. The pure extension points rem
   token is signed, so it is signed with the rest; siopkit refuses an additional claim that would
   replace one the token sets itself
 
+The extension signature is
+`suspend fun ResponseClaims.claims(request: AuthorizationRequest, identity: SiopIdentity, subject: String): JsonObject`.
+The session invokes it on `Dispatchers.IO`, so keystore attestation does not block the consent UI.
+While gathering, `Phase.Delivering` shows a busy indicator. Approval resumes on the UI coroutine;
+resetting or receiving another request discards the old result (or failure) without delivery.
+
 Each response generates a fresh EC P-256 key, using StrongBox with the pure generator's fallback.
 Its challenge is `H( H("siop-assertion") ‖ H(aud) ‖ H(sub) ‖ H(nonce) )`, with SHA-256 and UTF-8.
 The throwaway key is deleted after reading its chain, including on failure. A response whose chain

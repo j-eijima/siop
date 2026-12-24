@@ -1,6 +1,7 @@
 package jp.co.pendako.siop.app
 
 import android.content.res.Configuration
+import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
@@ -25,6 +26,9 @@ import java.util.Locale
 import jp.co.pendako.siop.SelfIssuedIdTokenValidator
 import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.SiopIdentityStore
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -69,6 +73,29 @@ class AuthenticationFlowTest {
 
     private fun show(session: AuthenticationSession, onRespond: (String) -> Boolean = { true }) {
         composeRule.setContent { English { SiopTheme { RootScreen(session, onRespond) } } }
+    }
+
+    @Test
+    fun slowClaimsShowBusyUntilDelivered() {
+        val release = CompletableDeferred<Unit>()
+        val session = AuthenticationSession(SiopIdentityStore.ephemeral(), ResponseClaims { _, _, _ ->
+            assertNotEquals(Looper.getMainLooper(), Looper.myLooper())
+            release.await()
+            JsonObject(emptyMap())
+        })
+        session.receive(requestUrl)
+        var delivered = false
+        show(session) { delivered = true; true }
+        try {
+            composeRule.onNodeWithTag("approve").performClick()
+            composeRule.onNodeWithTag("response-delivering").assertIsDisplayed()
+            composeRule.runOnIdle { assertTrue(!delivered) }
+            release.complete(Unit)
+            composeRule.waitUntil(5000) { session.phase is AuthenticationSession.Phase.Sent }
+            composeRule.runOnIdle { assertTrue(delivered) }
+        } finally {
+            release.complete(Unit)
+        }
     }
 
     /** The screens' wording in English, whatever the device is set to. */
@@ -194,7 +221,7 @@ class AuthenticationFlowTest {
         for (rp in listOf(one, two)) {
             session.receive(requestFrom(rp))
             val request = (session.phase as AuthenticationSession.Phase.Consent).request
-            session.approve(request, null) { true }
+            runBlocking { session.approve(request, null) { true } }
         }
 
         session.receive(requestFrom(one))

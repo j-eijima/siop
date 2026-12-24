@@ -17,6 +17,7 @@ import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.SiopIdentityStore
 import jp.co.pendako.siop.app.AuthenticationSession
 import jp.co.pendako.siop.app.FileIdentityRecords
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -62,7 +63,7 @@ class AttestedIdentityTest {
         session.receive(url)
         val consent = session.phase as AuthenticationSession.Phase.Consent
         var redirect: String? = null
-        session.approve(consent.request, identity) { redirect = it; true }
+        runBlocking { session.approve(consent.request, identity) { redirect = it; true } }
 
         val idToken = redirect!!.substringAfter("#id_token=").substringBefore("&")
         val claims = SelfIssuedIdTokenValidator.validate(idToken, aud, nonce, algorithm)

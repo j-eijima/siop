@@ -13,6 +13,8 @@ import {
   decodeCBOR,
   hex,
   parseCertificate,
+  readDER,
+  childrenDER,
   verifyCertificateSignature,
   verifyAttestationClaim,
   verifyWithAttestation,
@@ -44,6 +46,41 @@ describe("decoders", () => {
     assert.equal(value.get("big"), 70000);
     assert.deepEqual(value.get("a")[0], Uint8Array.of(1, 2));
     assert.throws(() => decodeCBOR(Uint8Array.of(0x62, 0x61)), /truncated/);
+  });
+
+  it("rejects a truncated million-element array before attempting to read any element", () => {
+    // 1,048,576 elements, followed by an unsupported item. A decoder that
+    // starts allocating/reading first reports unsupported, rather than truncated.
+    const input = Uint8Array.of(0x9a, 0, 0x10, 0, 0, 0xff);
+    const start = performance.now();
+    assert.throws(() => decodeCBOR(input), /cbor: truncated/);
+    assert.ok(performance.now() - start < 1000, "length rejection must be immediate");
+  });
+
+  for (const [name, header] of [["map", 0xba], ["bytes", 0x5a], ["text", 0x7a]]) {
+    it(`rejects oversized CBOR ${name} before reading its contents`, () => {
+      assert.throws(() => decodeCBOR(Uint8Array.of(header, 0, 0x10, 0, 0, 0xff)), /cbor: truncated/);
+    });
+  }
+
+  it("requires at least two remaining bytes per map entry", () => {
+    assert.throws(() => decodeCBOR(Uint8Array.of(0xa2, 0xff, 0, 0)), /cbor: truncated/);
+  });
+
+  for (const [name, prefix] of [["array", [0x81]], ["map", [0xa1, 0]], ["tag", [0xc0]]]) {
+    it(`bounds CBOR ${name} nesting`, () => {
+      const nested = (depth) => Uint8Array.from([...Array(depth).fill(prefix).flat(), 0]);
+      decodeCBOR(nested(32));
+      assert.throws(() => decodeCBOR(nested(33)), /cbor: too deep/);
+    });
+  }
+
+  it("bounds DER lengths by the input and enclosing content", () => {
+    assert.throws(() => readDER(Uint8Array.of(4, 0x83, 0x10, 0, 0)), /der: truncated/);
+    assert.throws(() => readDER(Uint8Array.of(4, 1, 0), 0, 2), /der: truncated/);
+    assert.throws(() => readDER(Uint8Array.of(4, 1), 0, 3), /der: invalid bounds/);
+    assert.throws(() => childrenDER(readDER(Uint8Array.of(0x30, 2, 4, 1))), /der: truncated/);
+    assert.deepEqual(readDER(Uint8Array.of(4, 1, 7).buffer).content, Uint8Array.of(7));
   });
 
   it("accepts base64 and base64url alike", () => {

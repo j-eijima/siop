@@ -71,6 +71,14 @@ val response = SelfIssuedOp.respond(request, store.keyProvider(identity))
 応答する `client_id` を渡す。鍵について何かを記録するキーストアのため。どちらも
 [applied の実装例](../applied/android/README.ja.md)が使い、ここでは使わない。
 
+アプリの拡張ポイントは
+`suspend fun ResponseClaims.claims(request: AuthorizationRequest, identity: SiopIdentity, subject: String): JsonObject`。
+`AuthenticationSession.approve` も suspend 関数で、同意画面の UI コルーチンから呼ぶ。
+注入したプロバイダーは `Dispatchers.IO` で実行し、その間は `Phase.Delivering` を表示する。
+状態更新と応答の送信は呼び出し元のコルーチンで再開する。リセットや新しいリクエストの受信後は、
+古い結果を失敗も含めて破棄する。プロバイダーは UI やセッションの状態を操作してはいけない。
+既定の `ResponseClaims.NONE` ではクレームを追加せず、処理を中断しない。
+
 ## siop-issue
 
 リクエストに対するトークンを Swift 版 `siop-issue` と同じ形式で出力する。どちらの実装の

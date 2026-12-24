@@ -38,7 +38,8 @@ object KeyAttestation {
         }
     }
 
-    /** Reuse the pure generator's P-256 StrongBox fallback, without changing identity keys. */
+    /** Suspend provider run on Dispatchers.IO by the session; keystore work never blocks consent UI.
+     * Reuse the pure generator's P-256 StrongBox fallback, without changing identity keys. */
     fun responseClaims(): ResponseClaims = ResponseClaims { request, _, subject ->
         val alias = "jp.co.pendako.siop.applied.attestation.${UUID.randomUUID()}"
         val keys = AndroidKeystoreIdentityKeys { _ ->

@@ -10,12 +10,16 @@ import jp.co.pendako.siop.SelfIssuedOp
 import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.SiopIdentity
 import jp.co.pendako.siop.SiopIdentityStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
 /**
  * Drives one authentication request from arrival through consent to the
  * response handed back to the RP (OpenID Connect Core 1.0 Sections 7.3-7.4),
- * and keeps the identities the user answers as.
+ * and keeps the identities the user answers as. Call its operations from the
+ * UI thread; only the injected claims provider runs on a worker dispatcher.
  *
  * @param onPendingChange told the URL of the request awaiting the user's
  *   answer whenever that changes, and null once it is answered or dropped, so
@@ -31,6 +35,7 @@ class AuthenticationSession(
 
     sealed interface Phase {
         data object Idle : Phase
+        data class Delivering(val clientId: String) : Phase
         data class Consent(val request: AuthorizationRequest) : Phase
         data class Sent(val clientId: String, val redirectUrl: String) : Phase
         data class Declined(val clientId: String) : Phase
@@ -60,8 +65,11 @@ class AuthenticationSession(
         refresh()
     }
 
+    private var generation = 0L
+
     /** Moves on, telling [onPendingChange] whether a request is left waiting. */
     private fun enter(next: Phase, requestUrl: String? = null) {
+        generation++
         phase = next
         onPendingChange(if (next is Phase.Consent) requestUrl else null)
     }
@@ -166,7 +174,8 @@ class AuthenticationSession(
      * (docs/decisions/0004). Hands the response to [deliver], which reports
      * whether the redirect URI could actually be opened.
      */
-    fun approve(request: AuthorizationRequest, identity: SiopIdentity?, deliver: (String) -> Boolean) {
+    suspend fun approve(request: AuthorizationRequest, identity: SiopIdentity?, deliver: (String) -> Boolean) {
+        if ((phase as? Phase.Consent)?.request != request) return
         if (identity != null && identity.clientId != request.clientId) {
             // Two RPs answered by one identity would be handed one subject.
             enter(Phase.Failed(Failure.AnswersOnly(identity.clientId)))
@@ -184,18 +193,32 @@ class AuthenticationSession(
             enter(Phase.Failed(Failure.NoStandIn))
             return
         }
+        enter(Phase.Delivering(request.clientId))
+        val approvalGeneration = generation
         val redirectUrl = try {
             // The record is durable before the response is built, so the
             // subject an RP is about to learn is never one this device forgets.
             val signer = identity?.let(::current) ?: store.createIdentity(request.clientId, request.signingAlgorithm)
             val key = store.keyProvider(signer)
             // Gathered before signing, since they are signed with the rest.
-            val claims = responseClaims.claims(request, signer, key.publicJwk().thumbprint())
+            val subject = key.publicJwk().thumbprint()
+            val claims = if (responseClaims === ResponseClaims.NONE) {
+                JsonObject(emptyMap())
+            } else {
+                // A reset during gathering must still show the durable new identity.
+                refresh()
+                withContext(Dispatchers.IO) { responseClaims.claims(request, signer, subject) }
+            }
+            if (generation != approvalGeneration) return
             val response = SelfIssuedOp.respond(request, key, claims)
             runCatching { store.markUsed(signer) }
             refresh()
             response.redirectUrl
+        } catch (cause: CancellationException) {
+            if (generation == approvalGeneration) reset()
+            throw cause
         } catch (cause: Exception) {
+            if (generation != approvalGeneration) return
             enter(Phase.Failed(Failure.of(cause)))
             return
         }
@@ -232,10 +255,12 @@ class AuthenticationSession(
  * Claims to add to a response, beyond the ones Section 7.4 requires, which
  * that section allows. Asked for each response just before it is signed,
  * with the request, the identity answering it and that identity's `sub`. It
- * cannot replace a claim the token sets itself.
+ * cannot replace a claim the token sets itself. Invoked on Dispatchers.IO;
+ * implementations must not touch UI/session state. Approval resumes on the
+ * caller (UI) coroutine, and discards results after any session transition.
  */
 fun interface ResponseClaims {
-    fun claims(request: AuthorizationRequest, identity: SiopIdentity, subject: String): JsonObject
+    suspend fun claims(request: AuthorizationRequest, identity: SiopIdentity, subject: String): JsonObject
 
     companion object {
         /** Nothing added: a pure self-issued ID Token. */

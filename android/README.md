@@ -72,6 +72,14 @@ with the rest, as Section 7.4 allows; one that would replace a claim the token s
 `client_id` the key will answer, for a key store that records something about it. The
 [applied example](../applied/android/README.md) uses both; nothing here does.
 
+The app extension point is
+`suspend fun ResponseClaims.claims(request: AuthorizationRequest, identity: SiopIdentity, subject: String): JsonObject`.
+`AuthenticationSession.approve` is also suspending; the consent screen calls it from a UI coroutine.
+An injected provider runs on `Dispatchers.IO` while the session shows `Phase.Delivering`.
+State changes and delivery resume on the caller's coroutine. Resetting or replacing the request
+discards stale results, including failures. Providers must not touch UI/session state.
+With the default `ResponseClaims.NONE`, approval adds no claims and does not suspend.
+
 ## siop-issue
 
 Prints a token for a request, in the same shape as the Swift `siop-issue`, so either
