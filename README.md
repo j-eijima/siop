@@ -63,6 +63,26 @@ credential, and, through the Digital Credentials API, protection against a reque
 another device. This project's answer to that relay is limited to the same device: the state the
 App Clip keeps.
 
+**Against existing implementations.** The SIOP libraries in use today implement SIOPv2, usually
+together with OpenID4VP: [Sphereon SIOP-OpenID4VP](https://www.npmjs.com/package/@sphereon/did-auth-siop)
+(TypeScript, wallet and verifier) and its forks, and
+[affinidi_siopv2](https://docs.rs/affinidi-siopv2/latest/affinidi_siopv2/) (Rust). Their subjects
+are mostly DIDs, and they are libraries rather than apps. DIF's
+[did-siop-browser-ext](https://github.com/decentralized-identity/did-siop-browser-ext) runs the
+Self-Issued OP as a browser extension, which avoids the `openid:` question altogether, again with DID
+subjects. Implementations of Core Section 7 itself are hard to find. This project differs in taking
+Core Section 7 as it is, using the JWK thumbprint as the subject with no DID to resolve, and shipping
+an app per OS that is checked against a shared RP and against the other implementations.
+
+**Against wallet attestation in OpenID4VC.** The closest idea elsewhere is the Wallet Attestation
+of [HAIP 1.0](https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html),
+which OpenID4VCI uses through OAuth 2.0 Attestation-Based Client Authentication. It differs in two
+ways. It is shown to an issuer when credentials are issued, not to an RP when the user signs in.
+And it is a JWT the wallet provider's backend signs after checking the platform's integrity, so the
+wallet provider takes part in every attestation. Here the SIOP app passes the platform's own
+attestation to the RP, which checks it against Apple's or Google's roots, and no operator stands in
+between ([0018](docs/decisions/0018-request-leg-covered-by-attestation.md)).
+
 ## What it is supposed to do
 
 Behaviour the apps promise, and what counts as acceptance, lives in [docs/specs/](docs/specs/)

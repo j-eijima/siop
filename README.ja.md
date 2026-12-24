@@ -57,6 +57,24 @@ DID を主体にでき、クロスデバイスのフロー、ウォレットの�
 リクエストへの対策。こちらがそのリレーに対して持つ手段は、同じ端末の中に限られる。App Clip が保持する
 state がそれに当たる。
 
+**既存の実装と比べると**、いま使われている SIOP のライブラリは SIOPv2 を、多くは OpenID4VP と一緒に
+実装している。[Sphereon SIOP-OpenID4VP](https://www.npmjs.com/package/@sphereon/did-auth-siop)
+(TypeScript、ウォレット側と検証側)とその派生、[affinidi_siopv2](https://docs.rs/affinidi-siopv2/latest/affinidi_siopv2/)
+(Rust)。主体はおもに DID で、アプリではなくライブラリ。DIF の
+[did-siop-browser-ext](https://github.com/decentralized-identity/did-siop-browser-ext) は Self-Issued OP
+をブラウザの拡張機能として動かすので、`openid:` の問題がそもそも起きない。これも主体は DID。Core 7章
+そのものの実装はほとんど見当たらない。このプロジェクトは、Core 7章をそのまま使うこと、主体が JWK の
+サムプリントで解決すべき DID が無いこと、OS ごとのアプリを共通の RP と他の実装に対して検証していることが違う。
+
+**OpenID4VC のウォレットのアテステーションと比べると**、いちばん近い発想は
+[HAIP 1.0](https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html) の Wallet
+Attestation で、OpenID4VCI が OAuth 2.0 Attestation-Based Client Authentication を通して使う。違いは 2 つ。
+見せる相手がクレデンシャルを発行するときの発行者であって、ログインするときの RP ではない。そして、
+ウォレットの提供者のサーバがプラットフォームの完全性を確かめたうえで署名する JWT なので、どの
+アテステーションにもウォレットの提供者が関わる。こちらは SIOP アプリがプラットフォーム自身のアテステー
+ションを RP に渡し、RP が Apple か Google のルートで確かめるので、間に運営者がいない
+([0018](docs/decisions/0018-request-leg-covered-by-attestation.md))。
+
 ## 何をするものか
 
 アプリが約束する振る舞いと、どこまでできたら受け入れかは、ここではなく
