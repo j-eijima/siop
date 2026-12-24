@@ -35,12 +35,15 @@ public struct SelfIssuedOP {
 
     /// Issues an ID Token signed with a key the caller has already chosen —
     /// the identity the user picked on a consent screen, say.
+    /// `additionalClaims` are signed into the ID Token as
+    /// `SelfIssuedIDToken.issue` describes.
     public static func respond(
         to request: AuthorizationRequest,
         signingWith key: SIOPKeyProvider,
+        additionalClaims: [String: Any] = [:],
         now: Date = Date()
     ) throws -> AuthenticationResponse {
-        let idToken = try SelfIssuedIDToken.issue(for: request, key: key, now: now)
+        let idToken = try SelfIssuedIDToken.issue(for: request, key: key, additionalClaims: additionalClaims, now: now)
         return try AuthenticationResponse(idToken: idToken, state: request.state, redirectURI: request.clientID)
     }
 }

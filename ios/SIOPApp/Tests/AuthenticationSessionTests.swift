@@ -359,4 +359,103 @@ final class AuthenticationSessionTests: XCTestCase {
         }
         XCTAssertTrue(deliveries.urls.isEmpty)
     }
+
+    // MARK: - Additional claims (docs/decisions/0018)
+
+    /// Hands back a fixed claim, keeping what it was asked for.
+    private final class FixedClaims: AdditionalClaimsProvider {
+        var asked: [(nonce: String, identity: SIOPIdentity.ID, subject: String)] = []
+        var forgotten: [SIOPIdentity.ID] = []
+        var failure: Error?
+        func claims(for request: AuthorizationRequest, identity: SIOPIdentity, subject: String) async throws -> [String: Any] {
+            asked.append((request.nonce, identity.id, subject))
+            if let failure { throw failure }
+            return ["https://example.org/claims/test": ["sub": subject, "nonce": request.nonce]]
+        }
+        func preview(for request: AuthorizationRequest) -> [(name: String, value: String)] {
+            [("https://example.org/claims/test", "preview")]
+        }
+        func forget(_ identity: SIOPIdentity) { forgotten.append(identity.id) }
+    }
+
+    private struct Refused: Error {}
+
+    /// Runs the main actor until `condition` holds or a second has passed.
+    private func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0..<100 where !condition() {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+
+    private func payload(in redirect: URL) throws -> [String: Any] {
+        let fragment = try XCTUnwrap(URLComponents(url: redirect, resolvingAgainstBaseURL: false)?.fragment)
+        let token = try XCTUnwrap(
+            fragment.split(separator: "&")
+                .first { $0.hasPrefix("id_token=") }
+                .map { String($0.dropFirst("id_token=".count)) }
+        )
+        return try SelfIssuedIDTokenValidator.validate(idToken: token, expectedAudience: clientID, expectedNonce: "n1")
+    }
+
+    func testAdditionalClaimsAreGatheredForTheSignerAndSignedInside() async throws {
+        let deliveries = Deliveries()
+        let provider = FixedClaims()
+        let session = AuthenticationSession(store: .ephemeral(), additionalClaims: provider, open: deliveries.open)
+
+        session.approve(try consent(session), as: nil)
+        guard case .delivering = session.phase else {
+            return XCTFail("クレームを集める間も同意画面が残っている")
+        }
+        await waitUntil { !deliveries.urls.isEmpty }
+
+        let identity = try XCTUnwrap(session.identities.first)
+        let subject = try XCTUnwrap(session.subject(of: identity))
+        XCTAssertEqual(provider.asked.count, 1)
+        XCTAssertEqual(provider.asked.first?.identity, identity.id)
+        XCTAssertEqual(provider.asked.first?.subject, subject)
+        let claim = try XCTUnwrap(try payload(in: try XCTUnwrap(deliveries.urls.first))["https://example.org/claims/test"] as? [String: Any])
+        XCTAssertEqual(claim["sub"] as? String, subject)
+        XCTAssertEqual(claim["nonce"] as? String, "n1")
+    }
+
+    func testAProviderThatFailsStopsTheResponse() async throws {
+        let deliveries = Deliveries()
+        let provider = FixedClaims()
+        provider.failure = Refused()
+        let session = AuthenticationSession(store: .ephemeral(), additionalClaims: provider, open: deliveries.open)
+
+        session.approve(try consent(session), as: nil)
+        await waitUntil { if case .failed = session.phase { return true } else { return false } }
+
+        guard case .failed = session.phase else {
+            return XCTFail("クレームを集められないのに失敗になっていない")
+        }
+        XCTAssertTrue(deliveries.urls.isEmpty, "クレーム抜きで応答を送っている")
+    }
+
+    func testClaimsGatheredAfterResetAreNotSent() async throws {
+        let deliveries = Deliveries()
+        let provider = FixedClaims()
+        let session = AuthenticationSession(store: .ephemeral(), additionalClaims: provider, open: deliveries.open)
+
+        session.approve(try consent(session), as: nil)
+        session.reset()
+        await waitUntil { !provider.asked.isEmpty }
+        await Task.yield()
+
+        guard case .idle = session.phase else {
+            return XCTFail("取り消した応答が初期画面を上書きした")
+        }
+        XCTAssertTrue(deliveries.urls.isEmpty, "取り消した応答を送っている")
+    }
+
+    func testDeletingAnIdentityTellsTheProvider() throws {
+        let provider = FixedClaims()
+        let session = AuthenticationSession(store: .ephemeral(), additionalClaims: provider, open: Deliveries().open)
+        let identity = try XCTUnwrap(session.createIdentity(for: clientID, algorithm: .rs256, label: "gone", note: ""))
+
+        session.delete(identity)
+
+        XCTAssertEqual(provider.forgotten, [identity.id])
+    }
 }

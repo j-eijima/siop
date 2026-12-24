@@ -54,6 +54,11 @@ swift test    # unit tests (runnable on macOS)
 - Devices that ran the earlier single-key version present new subjects: the old key was shared
   across RPs, and any scheme that preserved it would preserve the linkability that pairwise keys
   exist to remove. There is no migration, and RPs that key accounts on `sub` will see a new user
+- `SelfIssuedIDToken.issue` and `SelfIssuedOP.respond` take `additionalClaims`, signed into the
+  token beside the claims Section 7.4 requires, as 7.4 allows. One that names a claim the token
+  sets itself (`SelfIssuedIDToken.reservedClaims`) is refused with `SIOPError.reservedClaim`, not
+  dropped. SIOPApp passes none; the [applied IdP](../applied/ios/README.md) adds its attestation
+  claim this way
 
 ### Using it
 
@@ -129,8 +134,10 @@ Add `&registration=%7B%22id_token_signed_response_alg%22%3A%22ES256%22%7D` to as
   arriving after a newer request cannot replace it. For identities: a request or a refusal creates
   none, the first answer creates exactly one, the response is signed as the identity chosen, an
   identity never answers another RP nor another algorithm, a request for ES256 that the RP has no
-  ES256 identity for makes one, and renaming keeps the `sub`. Delivery and the store are
-  injected, so both are exact
+  ES256 identity for makes one, and renaming keeps the `sub`. An injected
+  `AdditionalClaimsProvider` is asked with the signer's `sub` before signing, its claims are
+  signed inside the token, a failure or a reset meanwhile sends nothing, and deleting an identity
+  tells it. Delivery, the store and the provider are injected, so all are exact
 - `AuthenticationFlowUITests` — covers the consent screen, creating and deleting an identity, an
   RS256 identity facing a request for ES256, and the response produced on approval, refusal, and a
   malformed request. Buttons are found by

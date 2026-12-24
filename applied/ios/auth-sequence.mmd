@@ -1,0 +1,57 @@
+sequenceDiagram
+    autonumber
+    actor U as 利用者
+    participant C as RP App Clip
+    participant OS as iOS
+    participant S as SIOP アプリ (IdP)
+    participant A as Apple
+    participant B as RP サーバ
+
+    U->>C: QR・NFC・App Clip Code で起動（invocation URL）
+    C->>C: nonce=N, state=S を生成して端末内に保存<br/>（S を知るのは開始した端末だけ）
+    C->>OS: open openid://?response_type=id_token&scope=openid<br/>&client_id=https://rp.example.com/clip/callback<br/>&redirect_uri=（client_id と同じ）&nonce=N&state=S<br/>&registration={"id_token_signed_response_alg":"ES256"}
+    Note over OS: ⚠ 往路の弱点：openid: をどのアプリが開くかは iOS が決める（不定）
+    OS->>S: openid: を登録したアプリを起動
+    S->>S: リクエストを解析<br/>response_type=id_token・scope に openid・redirect_uri = client_id<br/>nonce 必須・registration → alg=ES256
+    S->>U: 同意画面：client_id・redirect_uri・sub・alg=ES256・sub_jwk
+    U->>S: 承認（ES256 の識別子を選ぶ。無ければ新規作成）
+
+    rect rgba(110,150,255,0.16)
+    Note over S: Pure（Core §7）
+    S->>S: 新規なら Secure Enclave に P-256 鍵を生成（この RP 専用）
+    S->>S: ID Token のクレームを組み立て<br/>iss=https://self-issued.me・sub=thumbprint(sub_jwk)・aud=client_id<br/>nonce=N・iat・exp=iat+600・sub_jwk={kty:EC, crv:P-256, x, y}
+    end
+
+    rect rgba(255,160,70,0.18)
+    Note over S,A: Applied（IdP が自分を証明する）
+    S->>A: App Attest：この識別子専用の鍵で assertion を作る<br/>clientDataHash = H(H("siop-assertion") ‖ H(aud) ‖ H(sub) ‖ H(nonce))
+    A-->>S: assertion（attestation は識別子を作ったときに一度だけ作り、保存して毎回付ける）
+    S->>A: StoreKit：AppTransaction.shared
+    A-->>S: App Store 署名の JWS（appTransactionID ほか）
+    S->>S: ID Token のクレームに追加<br/>_claim_names / _claim_sources = AppTransaction JWS（Aggregated Claim §5.6.2）<br/>https://github.com/j-eijima/siop/claims/attestation =<br/>{fmt: apple-appattest, key_id, attestation, assertion}
+    end
+
+    rect rgba(110,150,255,0.16)
+    Note over S: Pure（Core §7）
+    S->>S: Secure Enclave で ES256 署名（r‖s の 64 バイト）<br/>Applied の証拠もこの署名の内側に入る
+    end
+
+    S->>OS: open https://rp.example.com/clip/callback#id_token=…&state=S
+    alt 本体の RP アプリが入っている
+        OS->>C: Universal Link で本体アプリが受け取る（App Clip に代わる）
+    else App Clip だけ
+        OS->>C: App Clip を起動<br/>公開前 = Local Experience・公開後 = 既定 App Clip リンク（カードのタップが要る）
+    end
+    Note over OS,C: ★ PoC で確かめる：届くか・fragment が残るか・カードが毎回出るか
+
+    C->>C: state = S か（違えば拒否。他人の端末に転送されたリクエストを弾く）
+    C->>C: §7.5 の検証<br/>iss・aud に client_id・alg = ES256（登録どおり）・sub_jwk が EC P-256<br/>sub = thumbprint(sub_jwk)・署名・exp・nonce = N（1 回だけ受理）
+
+    rect rgba(255,160,70,0.18)
+    Note over C,B: Applied（RP が IdP アプリを確かめ、同じ人かを推定する）
+    C->>B: ID Token
+    B->>B: App Attest を検証：Apple App Attest ルート・App ID = 許可した SIOP アプリ<br/>attestation は aud と sub に、assertion は nonce まで含めて結び付いているか
+    B->>B: AppTransaction JWS を検証：Apple ルート（x5c）
+    B->>B: sub が既知 → ログイン<br/>未知 → シグナル照合：≥0.8 紐付け・0.4〜0.8 本人に確認・<0.4 新規（仮登録）
+    B-->>C: 結果（アカウント 1 : sub N）
+    end

@@ -212,6 +212,10 @@ struct ConsentView: View {
                 origin: "At signing",
                 source: .fixed
             )
+            // Claims an app built on this one adds; none in the pure app.
+            ForEach(Array(additionalClaims.enumerated()), id: \.offset) { _, claim in
+                ClaimRow(name: claim.name, value: claim.value, origin: "At signing", source: .fixed)
+            }
 
             SourceLegend()
             Text("Switching identities changes the green rows. The blue rows correspond to the RP's request.")
@@ -237,6 +241,10 @@ struct ConsentView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private var additionalClaims: [(name: String, value: String)] {
+        session.additionalClaims?.preview(for: request) ?? []
     }
 
     private var otherScopes: [String] {

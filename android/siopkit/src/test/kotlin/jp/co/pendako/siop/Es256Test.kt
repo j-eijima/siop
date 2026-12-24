@@ -254,7 +254,7 @@ class Es256IdentityTest {
     @Test
     fun `a key-per-RP key is taken over as RS256`() {
         val keys = InMemoryIdentityKeys()
-        keys.createKey(SiopKeyStore.alias("test", CLIENT_ID), SigningAlgorithm.RS256)
+        keys.createKey(SiopKeyStore.alias("test", CLIENT_ID), SigningAlgorithm.RS256, CLIENT_ID)
         val store = SiopIdentityStore(InMemoryIdentityRecords(), keys, "test", adoptsPerRpKeys = true)
 
         assertEquals(SigningAlgorithm.RS256, store.identitiesFor(CLIENT_ID).single().algorithm)

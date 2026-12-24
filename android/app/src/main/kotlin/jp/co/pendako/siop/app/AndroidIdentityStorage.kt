@@ -31,8 +31,15 @@ import jp.co.pendako.siop.SiopKeyProvider
  * An ES256 key is a P-256 key in StrongBox where the device has one, and in
  * the ordinary keystore otherwise. RS256 keys stay in the ordinary keystore:
  * StrongBox makes RSA keys on few devices (docs/decisions/0017).
+ *
+ * @param configure applied to every key's parameters before it is made, told
+ *   the RP the key will answer. Nothing by default; an app built on this one
+ *   can use it to have the keystore record something about the key, such as
+ *   an attestation challenge.
  */
-class AndroidKeystoreIdentityKeys : SiopIdentityKeys {
+class AndroidKeystoreIdentityKeys(
+    private val configure: KeyGenParameterSpec.Builder.(clientId: String) -> Unit = {},
+) : SiopIdentityKeys {
 
     override fun key(alias: String): SiopKeyProvider? = guarded {
         val entry = keyStore().getEntry(alias, null) ?: return@guarded null
@@ -42,37 +49,39 @@ class AndroidKeystoreIdentityKeys : SiopIdentityKeys {
         KeyPairProvider(signing.privateKey, signing.certificate.publicKey)
     }
 
-    override fun createKey(alias: String, algorithm: SigningAlgorithm): SiopKeyProvider = guarded {
+    override fun createKey(alias: String, algorithm: SigningAlgorithm, clientId: String): SiopKeyProvider = guarded {
         when (algorithm) {
-            SigningAlgorithm.RS256 -> generate(KeyProperties.KEY_ALGORITHM_RSA, rsaSpec(alias))
-            SigningAlgorithm.ES256 -> generateEc(alias)
+            SigningAlgorithm.RS256 -> generate(KeyProperties.KEY_ALGORITHM_RSA, rsaSpec(alias, clientId))
+            SigningAlgorithm.ES256 -> generateEc(alias, clientId)
         }
     }
 
-    private fun rsaSpec(alias: String): KeyGenParameterSpec =
+    private fun rsaSpec(alias: String, clientId: String): KeyGenParameterSpec =
         KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
             .setKeySize(2048)
             .setDigests(KeyProperties.DIGEST_SHA256)
             .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
+            .apply { configure(clientId) }
             .build()
 
-    private fun ecSpec(alias: String, strongBox: Boolean): KeyGenParameterSpec =
+    private fun ecSpec(alias: String, clientId: String, strongBox: Boolean): KeyGenParameterSpec =
         KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
             .setDigests(KeyProperties.DIGEST_SHA256)
             .apply { if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setIsStrongBoxBacked(true) }
+            .apply { configure(clientId) }
             .build()
 
     /** In StrongBox when the device has one; a device without says so only by refusing. */
-    private fun generateEc(alias: String): SiopKeyProvider {
+    private fun generateEc(alias: String, clientId: String): SiopKeyProvider {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
-                return generate(KeyProperties.KEY_ALGORITHM_EC, ecSpec(alias, strongBox = true))
+                return generate(KeyProperties.KEY_ALGORITHM_EC, ecSpec(alias, clientId, strongBox = true))
             } catch (unavailable: StrongBoxUnavailableException) {
                 // Falls through to the ordinary keystore.
             }
         }
-        return generate(KeyProperties.KEY_ALGORITHM_EC, ecSpec(alias, strongBox = false))
+        return generate(KeyProperties.KEY_ALGORITHM_EC, ecSpec(alias, clientId, strongBox = false))
     }
 
     private fun generate(keyAlgorithm: String, spec: KeyGenParameterSpec): SiopKeyProvider {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Everything else — the activity, openid:, the theme — comes from the pure
+     app's manifest, merged in from pure-app. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:name="jp.co.pendako.siop.applied.AppliedApplication" />
+</manifest>

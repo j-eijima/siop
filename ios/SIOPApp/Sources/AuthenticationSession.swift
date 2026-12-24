@@ -2,6 +2,25 @@ import SIOPKit
 import SwiftUI
 import UIKit
 
+/// Claims an app built on this one adds to every ID Token, beside the ones
+/// Section 7.4 requires; Section 7.4 allows others. The pure app has none.
+/// They are gathered before signing and signed inside the token, so they can
+/// be bound to the identity and the response (docs/decisions/0018).
+protocol AdditionalClaimsProvider {
+    /// The claims for the response `identity` is about to sign for `request`,
+    /// whose `sub` will be `subject`. Throwing stops the response.
+    func claims(for request: AuthorizationRequest, identity: SIOPIdentity, subject: String) async throws -> [String: Any]
+    /// What the consent screen shows for each claim before it exists.
+    func preview(for request: AuthorizationRequest) -> [(name: String, value: String)]
+    /// `identity` has been deleted; anything kept for it can go.
+    func forget(_ identity: SIOPIdentity)
+}
+
+extension AdditionalClaimsProvider {
+    func preview(for request: AuthorizationRequest) -> [(name: String, value: String)] { [] }
+    func forget(_ identity: SIOPIdentity) {}
+}
+
 /// Drives one authentication request through consent to the response
 /// delivered back to the RP (OpenID Connect Core 1.0 Section 7.3-7.4), and
 /// keeps the identities the user answers as.
@@ -34,6 +53,8 @@ final class AuthenticationSession: ObservableObject {
 
     private let store: SIOPIdentityStore
     private let openURL: (URL, @escaping (Bool) -> Void) -> Void
+    /// Nil in the pure app, which signs only what Section 7.4 defines.
+    let additionalClaims: AdditionalClaimsProvider?
 
     /// Opening a redirect completes asynchronously. Anything that moves on from
     /// the request in flight bumps this, so a completion that lands afterwards
@@ -45,11 +66,13 @@ final class AuthenticationSession: ObservableObject {
     /// without a real redirect.
     init(
         store: SIOPIdentityStore? = nil,
+        additionalClaims: AdditionalClaimsProvider? = nil,
         open: @escaping (URL, @escaping (Bool) -> Void) -> Void = { url, completion in
             UIApplication.shared.open(url, completionHandler: completion)
         }
     ) {
         openURL = open
+        self.additionalClaims = additionalClaims
         // Always the Keychain, even when it cannot be read. Falling back to a
         // store in memory would answer an RP this device knows as a stranger,
         // with a key lost at the next launch. A store that cannot be read
@@ -105,6 +128,7 @@ final class AuthenticationSession: ObservableObject {
     func delete(_ identity: SIOPIdentity) {
         do {
             try store.delete(identity)
+            additionalClaims?.forget(identity)
             refresh()
         } catch {
             problem = String(localized: "Could not delete: \(Self.describe(error))")
@@ -199,9 +223,42 @@ final class AuthenticationSession: ObservableObject {
             phase = .failed(String(localized: "This RP already has an identity, but its key cannot be read. No new one was made in its place."))
             return
         }
+        let signer: SIOPIdentity
+        let key: SIOPKeyProvider
         do {
-            let signer = try identity ?? store.createIdentity(for: request.clientID, algorithm: request.idTokenSigningAlgorithm)
-            let response = try SelfIssuedOP.respond(to: request, signingWith: try store.keyProvider(for: signer))
+            signer = try identity ?? store.createIdentity(for: request.clientID, algorithm: request.idTokenSigningAlgorithm)
+            key = try store.keyProvider(for: signer)
+        } catch {
+            phase = .failed(Self.describe(error))
+            return
+        }
+        guard let additionalClaims else {
+            sign(request, as: signer, with: key, adding: [:])
+            return
+        }
+        // The claims are signed inside the token, so they come first. Gathering
+        // them can take a while; the consent screen goes now, so it cannot be
+        // answered twice, and whatever replaces this request in the meantime wins.
+        let generation = requestGeneration
+        phase = .delivering(clientID: request.clientID)
+        Task {
+            let claims: [String: Any]
+            do {
+                let subject = try key.publicJWK().thumbprint()
+                claims = try await additionalClaims.claims(for: request, identity: signer, subject: subject)
+            } catch {
+                guard generation == requestGeneration else { return }
+                phase = .failed(Self.describe(error))
+                return
+            }
+            guard generation == requestGeneration else { return }
+            sign(request, as: signer, with: key, adding: claims)
+        }
+    }
+
+    private func sign(_ request: AuthorizationRequest, as signer: SIOPIdentity, with key: SIOPKeyProvider, adding claims: [String: Any]) {
+        do {
+            let response = try SelfIssuedOP.respond(to: request, signingWith: key, additionalClaims: claims)
             _ = try? store.markUsed(signer)
             refresh()
             deliver(response.redirectURL, to: request.clientID) { clientID, url in
@@ -273,6 +330,8 @@ final class AuthenticationSession: ObservableObject {
         case .unreadableRecord: return String(localized: "An identity record on this device cannot be read")
         case let .algorithmMismatch(requested, key):
             return String(localized: "The key signs \(key.rawValue), and the request asks for \(requested.rawValue)")
+        case let .reservedClaim(name):
+            return String(localized: "A claim the ID Token sets itself cannot be replaced: \(name)")
         }
     }
 }

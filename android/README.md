@@ -66,6 +66,12 @@ val response = SelfIssuedOp.respond(request, store.keyProvider(identity))
 // Open response.redirectUrl to hand the id_token back to the RP in the fragment
 ```
 
+`SelfIssuedOp.respond` and `SelfIssuedIdToken.issue` take `additionalClaims`, signed into the token
+with the rest, as Section 7.4 allows; one that would replace a claim the token sets (`iss`, `sub`,
+`sub_jwk`, `aud`, `nonce`, `iat`, `exp`) is refused. `SiopIdentityKeys.createKey` is told the
+`client_id` the key will answer, for a key store that records something about it. The
+[applied example](../applied/android/README.md) uses both; nothing here does.
+
 ## siop-issue
 
 Prints a token for a request, in the same shape as the Swift `siop-issue`, so either
@@ -130,6 +136,10 @@ cannot leave the keystore, so a record restored alone would list an identity tha
 answer. Both go when the app is removed. A record is synced to storage before a response signed by
 its identity leaves the app, so the subject an RP learns is never one the device forgets.
 
+The keys and the claims added to each response come from the `Application` when it implements
+`SiopParts`, and are the ones above with no claims added otherwise. This app has no `Application`
+of its own; the [applied example](../applied/android/README.md) supplies one.
+
 A request waiting for the user is kept in the activity's saved state until it is answered, so it
 comes back if Android ends the app's process meanwhile; one already answered does not.
 
@@ -149,7 +159,8 @@ adb shell am start -a android.intent.action.VIEW \
 
 - `AuthenticationSessionTest` (`src/test/`) — what the session decides, on the JVM: no key before
   an answer, signing as the chosen identity, never answering another RP, never answering with an
-  identity of another algorithm, failing closed when the identities cannot be read
+  identity of another algorithm, failing closed when the identities cannot be read, signing in the
+  claims a `ResponseClaims` adds and sending nothing when they cannot be gathered
 - `AuthenticationFlowTest` — the screens, shown in English whatever the device's language
 - `AndroidIdentityStorageTest` — the Keystore and the record files, including RS256 and ES256 tokens
   signed inside the keystore passing the verifier, and a key-per-RP key being taken over

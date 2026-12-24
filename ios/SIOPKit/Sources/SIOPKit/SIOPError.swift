@@ -15,4 +15,6 @@ public enum SIOPError: Error, Equatable {
     case unreadableRecord
     /// The key signs another algorithm than the request registered.
     case algorithmMismatch(requested: SigningAlgorithm, key: SigningAlgorithm)
+    /// An additional claim would replace one the ID Token sets itself.
+    case reservedClaim(String)
 }

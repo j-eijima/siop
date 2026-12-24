@@ -12,7 +12,11 @@ import jp.co.pendako.siop.SiopIdentityRecords
 import jp.co.pendako.siop.SiopIdentityStore
 import jp.co.pendako.siop.SiopKeyProvider
 import jp.co.pendako.siop.SiopKeyStore
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -152,7 +156,7 @@ class AuthenticationSessionTest {
     @Test
     fun aKeyPerRpKeyIsOfferedWhenItsRpAsks() {
         val keys = InMemoryIdentityKeys()
-        val perRp = keys.createKey(SiopKeyStore.alias("test", clientId), SigningAlgorithm.RS256)
+        val perRp = keys.createKey(SiopKeyStore.alias("test", clientId), SigningAlgorithm.RS256, clientId)
         val store = SiopIdentityStore(InMemoryIdentityRecords(), keys, "test", adoptsPerRpKeys = true)
         val session = AuthenticationSession(store)
 
@@ -165,8 +169,8 @@ class AuthenticationSessionTest {
     /** Keys that cannot be read at all, as when the keystore refuses. */
     private class UnreadableKeys : SiopIdentityKeys {
         override fun key(alias: String): SiopKeyProvider? = throw SiopError.Storage("keystore refused")
-        override fun createKey(alias: String, algorithm: SigningAlgorithm): SiopKeyProvider =
-            InMemoryIdentityKeys().createKey(alias, algorithm)
+        override fun createKey(alias: String, algorithm: SigningAlgorithm, clientId: String): SiopKeyProvider =
+            InMemoryIdentityKeys().createKey(alias, algorithm, clientId)
         override fun removeKey(alias: String) {}
     }
 
@@ -177,8 +181,8 @@ class AuthenticationSessionTest {
         private val forgotten = mutableSetOf<String>()
         fun forget() { forgotten += made }
         override fun key(alias: String): SiopKeyProvider? = if (alias in forgotten) null else base.key(alias)
-        override fun createKey(alias: String, algorithm: SigningAlgorithm) =
-            base.createKey(alias, algorithm).also { made += alias }
+        override fun createKey(alias: String, algorithm: SigningAlgorithm, clientId: String) =
+            base.createKey(alias, algorithm, clientId).also { made += alias }
         override fun removeKey(alias: String) = base.removeKey(alias)
     }
 
@@ -372,5 +376,54 @@ class AuthenticationSessionTest {
             AuthenticationSession.Phase.Failed(Failure.UnsupportedResponseType("code")),
             session.phase,
         )
+    }
+
+    // Claims added to the response
+
+    /** Asked for with the identity that signs and its subject, and signed with the rest. */
+    @Test
+    fun responseClaimsAreSignedIntoTheResponse() {
+        val asked = mutableListOf<Pair<SiopIdentity, String>>()
+        val session = AuthenticationSession(SiopIdentityStore.ephemeral(), ResponseClaims { request, identity, subject ->
+            asked += identity to subject
+            buildJsonObject { put("https://example.com/claims/nonce-seen", request.nonce) }
+        })
+        val deliveries = Deliveries()
+
+        session.approve(consent(session), null, deliveries::deliver)
+
+        val token = deliveries.urls.single().substringAfter("#id_token=").substringBefore("&")
+        val claims = SelfIssuedIdTokenValidator.validate(token, clientId, "n1")
+        assertEquals("n1", claims.getValue("https://example.com/claims/nonce-seen").jsonPrimitive.content)
+        val (identity, subject) = asked.single()
+        assertEquals(session.identitiesFor(clientId).single().id, identity.id)
+        assertEquals(claims.getValue("sub").jsonPrimitive.content, subject)
+    }
+
+    /** No response leaves without the claims it was meant to carry. */
+    @Test
+    fun aResponseWhoseClaimsCannotBeGatheredIsNotSent() {
+        val session = AuthenticationSession(SiopIdentityStore.ephemeral(), ResponseClaims { _, _, _ ->
+            throw SiopError.Storage("no chain")
+        })
+        val deliveries = Deliveries()
+
+        session.approve(consent(session), null, deliveries::deliver)
+
+        assertTrue(deliveries.urls.isEmpty())
+        assertEquals(AuthenticationSession.Phase.Failed(Failure.Storage("no chain")), session.phase)
+    }
+
+    @Test
+    fun responseClaimsCannotReplaceTheSubject() {
+        val session = AuthenticationSession(SiopIdentityStore.ephemeral(), ResponseClaims { _, _, _ ->
+            JsonObject(mapOf("sub" to JsonPrimitive("someone else")))
+        })
+        val deliveries = Deliveries()
+
+        session.approve(consent(session), null, deliveries::deliver)
+
+        assertTrue(deliveries.urls.isEmpty())
+        assertTrue(session.phase is AuthenticationSession.Phase.Failed)
     }
 }

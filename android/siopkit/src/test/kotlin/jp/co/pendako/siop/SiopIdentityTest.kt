@@ -119,7 +119,7 @@ class SiopIdentityStoreTest {
     @Test
     fun `a key-per-RP key is taken over once, as already used`() {
         val keys = InMemoryIdentityKeys()
-        val perRp = keys.createKey(SiopKeyStore.alias("test", clientId), SigningAlgorithm.RS256)
+        val perRp = keys.createKey(SiopKeyStore.alias("test", clientId), SigningAlgorithm.RS256, clientId)
         val store = store(keys = keys, adopts = true)
 
         val first = store.identitiesFor(clientId)
@@ -134,9 +134,18 @@ class SiopIdentityStoreTest {
     @Test
     fun `a key-per-RP key is left alone unless asked for`() {
         val keys = InMemoryIdentityKeys()
-        keys.createKey(SiopKeyStore.alias("test", clientId), SigningAlgorithm.RS256)
+        keys.createKey(SiopKeyStore.alias("test", clientId), SigningAlgorithm.RS256, clientId)
 
         assertTrue(store(keys = keys).identitiesFor(clientId).isEmpty())
+    }
+
+    @Test
+    fun `a key is made knowing the RP it will answer`() {
+        val keys = CountingKeys()
+
+        store(keys = keys).createIdentity(clientId, SigningAlgorithm.ES256)
+
+        assertEquals(listOf(clientId), keys.clientIds)
     }
 
     @Test
@@ -157,10 +166,14 @@ class SiopIdentityStoreTest {
     private class CountingKeys : SiopIdentityKeys {
         private val base = InMemoryIdentityKeys()
         val aliases = mutableListOf<String>()
+        val clientIds = mutableListOf<String>()
         val created get() = aliases.size
         override fun key(alias: String) = base.key(alias)
-        override fun createKey(alias: String, algorithm: SigningAlgorithm): SiopKeyProvider =
-            base.createKey(alias, algorithm).also { aliases += alias }
+        override fun createKey(alias: String, algorithm: SigningAlgorithm, clientId: String): SiopKeyProvider =
+            base.createKey(alias, algorithm, clientId).also {
+                aliases += alias
+                clientIds += clientId
+            }
         override fun removeKey(alias: String) = base.removeKey(alias)
     }
 

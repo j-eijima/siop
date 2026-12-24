@@ -292,6 +292,58 @@ final class SelfIssuedOPTests: XCTestCase {
     }
 }
 
+/// Claims beyond Section 7.4's, which Section 7.4 allows and an applied
+/// example adds (docs/decisions/0018).
+final class AdditionalClaimsTests: XCTestCase {
+    private let clientID = "https://client.example.org/cb"
+
+    private func request() throws -> AuthorizationRequest {
+        try AuthorizationRequest(url: URL(string: "openid://?response_type=id_token&client_id=https%3A%2F%2Fclient.example.org%2Fcb&scope=openid&nonce=n1")!)
+    }
+
+    func testAnAdditionalClaimIsSignedIntoTheToken() throws {
+        let key = try SecKeyProvider.generate(.rs256)
+        let extra: [String: Any] = ["https://example.org/claims/x": ["fmt": "test", "n": 1]]
+        let response = try SelfIssuedOP.respond(to: try request(), signingWith: key, additionalClaims: extra)
+
+        let payload = try SelfIssuedIDTokenValidator.validate(
+            idToken: response.idToken, expectedAudience: clientID, expectedNonce: "n1"
+        )
+        let claim = try XCTUnwrap(payload["https://example.org/claims/x"] as? [String: Any])
+        XCTAssertEqual(claim["fmt"] as? String, "test")
+        XCTAssertEqual(claim["n"] as? Int, 1)
+        XCTAssertEqual(payload["sub"] as? String, try key.publicJWK().thumbprint())
+    }
+
+    func testWithoutAdditionalClaimsTheTokenHasOnlyItsOwn() throws {
+        let key = try SecKeyProvider.generate(.rs256)
+        let token = try SelfIssuedIDToken.issue(for: try request(), key: key)
+        let (_, payload, _, _) = try JWS.decode(token)
+        XCTAssertEqual(Set(payload.keys), SelfIssuedIDToken.reservedClaims)
+    }
+
+    func testNoClaimTheTokenSetsItselfCanBeReplaced() throws {
+        let key = try SecKeyProvider.generate(.rs256)
+        for name in ["iss", "sub", "sub_jwk", "aud", "nonce", "iat", "exp"] {
+            XCTAssertThrowsError(
+                try SelfIssuedIDToken.issue(for: try request(), key: key, additionalClaims: [name: "x"]),
+                name
+            ) { error in
+                XCTAssertEqual(error as? SIOPError, .reservedClaim(name))
+            }
+        }
+    }
+
+    func testARefusedClaimRefusesTheWholeResponse() throws {
+        let key = try SecKeyProvider.generate(.rs256)
+        XCTAssertThrowsError(try SelfIssuedOP.respond(
+            to: try request(), signingWith: key, additionalClaims: ["ok": 1, "sub": "someone-else"]
+        )) { error in
+            XCTAssertEqual(error as? SIOPError, .reservedClaim("sub"))
+        }
+    }
+}
+
 /// ES256, for an RP that registers it (docs/decisions/0017).
 final class ES256Tests: XCTestCase {
     private let clientID = "https://client.example.org/cb"

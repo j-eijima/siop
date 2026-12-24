@@ -66,8 +66,13 @@ interface SiopIdentityRecords {
 /** Where private keys are kept, by alias. */
 interface SiopIdentityKeys {
     fun key(alias: String): SiopKeyProvider?
-    /** Makes a key that signs [algorithm]: RSA-2048 for RS256, P-256 for ES256. */
-    fun createKey(alias: String, algorithm: SigningAlgorithm): SiopKeyProvider
+    /**
+     * Makes a key that signs [algorithm]: RSA-2048 for RS256, P-256 for ES256.
+     * [clientId] is the RP it is made to answer, for keys that record
+     * something about it when they are made; a key store that keeps none
+     * ignores it.
+     */
+    fun createKey(alias: String, algorithm: SigningAlgorithm, clientId: String): SiopKeyProvider
     fun removeKey(alias: String)
 }
 
@@ -115,7 +120,7 @@ class SiopIdentityStore(
         note: String = "",
     ): SiopIdentity {
         val alias = "$aliasPrefix.${UUID.randomUUID()}"
-        keys.createKey(alias, algorithm)
+        keys.createKey(alias, algorithm, clientId)
         val identity = SiopIdentity(
             id = UUID.randomUUID().toString(),
             clientId = clientId,
@@ -248,7 +253,7 @@ class InMemoryIdentityKeys : SiopIdentityKeys {
     private val byAlias = mutableMapOf<String, SiopKeyProvider>()
 
     override fun key(alias: String): SiopKeyProvider? = byAlias[alias]
-    override fun createKey(alias: String, algorithm: SigningAlgorithm): SiopKeyProvider =
+    override fun createKey(alias: String, algorithm: SigningAlgorithm, clientId: String): SiopKeyProvider =
         KeyPairProvider.generate(algorithm).also { byAlias[alias] = it }
     override fun removeKey(alias: String) { byAlias.remove(alias) }
 }

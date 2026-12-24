@@ -10,6 +10,7 @@ import jp.co.pendako.siop.SelfIssuedOp
 import jp.co.pendako.siop.SigningAlgorithm
 import jp.co.pendako.siop.SiopIdentity
 import jp.co.pendako.siop.SiopIdentityStore
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Drives one authentication request from arrival through consent to the
@@ -19,9 +20,12 @@ import jp.co.pendako.siop.SiopIdentityStore
  * @param onPendingChange told the URL of the request awaiting the user's
  *   answer whenever that changes, and null once it is answered or dropped, so
  *   that it can be kept for when the app's process is ended while it waits.
+ * @param responseClaims the claims, beyond the ones Section 7.4 requires, to
+ *   sign into each response. None by default.
  */
 class AuthenticationSession(
     private val store: SiopIdentityStore,
+    private val responseClaims: ResponseClaims = ResponseClaims.NONE,
     private val onPendingChange: (String?) -> Unit = {},
 ) {
 
@@ -184,7 +188,10 @@ class AuthenticationSession(
             // The record is durable before the response is built, so the
             // subject an RP is about to learn is never one this device forgets.
             val signer = identity?.let(::current) ?: store.createIdentity(request.clientId, request.signingAlgorithm)
-            val response = SelfIssuedOp.respond(request, store.keyProvider(signer))
+            val key = store.keyProvider(signer)
+            // Gathered before signing, since they are signed with the rest.
+            val claims = responseClaims.claims(request, signer, key.publicJwk().thumbprint())
+            val response = SelfIssuedOp.respond(request, key, claims)
             runCatching { store.markUsed(signer) }
             refresh()
             response.redirectUrl
@@ -218,5 +225,20 @@ class AuthenticationSession(
 
     fun reset() {
         enter(Phase.Idle)
+    }
+}
+
+/**
+ * Claims to add to a response, beyond the ones Section 7.4 requires, which
+ * that section allows. Asked for each response just before it is signed,
+ * with the request, the identity answering it and that identity's `sub`. It
+ * cannot replace a claim the token sets itself.
+ */
+fun interface ResponseClaims {
+    fun claims(request: AuthorizationRequest, identity: SiopIdentity, subject: String): JsonObject
+
+    companion object {
+        /** Nothing added: a pure self-issued ID Token. */
+        val NONE = ResponseClaims { _, _, _ -> JsonObject(emptyMap()) }
     }
 }

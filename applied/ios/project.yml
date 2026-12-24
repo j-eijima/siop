@@ -1,0 +1,138 @@
+name: SIOPApplied
+options:
+  bundleIdPrefix: jp.co.pendako
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+packages:
+  SIOPKit:
+    path: ../../ios/SIOPKit
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+    # The redirect URI the clip sends as client_id. A Local Experience matches
+    # it by prefix and fetches nothing, so any https URL will do until the clip
+    # is associated with a real domain. Override per build.
+    CLIP_REDIRECT_URI: https://rp.example.com/clip/callback
+targets:
+  # The RP side. An App Clip needs a full app; this one only says what it is.
+  SIOPAppliedRP:
+    type: application
+    platform: iOS
+    sources: [RPHost]
+    entitlements:
+      path: RPHost/RPHost.entitlements
+      properties:
+        com.apple.developer.associated-appclip-app-identifiers:
+          - $(AppIdentifierPrefix)jp.co.pendako.siop.rp.Clip
+    dependencies:
+      - target: SIOPAppliedRPClip
+    info:
+      path: RPHost/Info.plist
+      properties:
+        CFBundleDisplayName: SIOP RP
+        UILaunchScreen: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.co.pendako.siop.rp
+  # The RP's App Clip: sends the request to openid:, takes the response back
+  # and verifies it. It holds no keys and runs no attestation; that is the
+  # IdP's side.
+  SIOPAppliedRPClip:
+    type: application.on-demand-install-capable
+    platform: iOS
+    sources: [RPClip]
+    dependencies:
+      - package: SIOPKit
+    entitlements:
+      path: RPClip/RPClip.entitlements
+      properties:
+        com.apple.developer.parent-application-identifiers:
+          - $(AppIdentifierPrefix)jp.co.pendako.siop.rp
+    info:
+      path: RPClip/Info.plist
+      properties:
+        CFBundleDisplayName: SIOP RP
+        UILaunchScreen: {}
+        CLIPRedirectURI: $(CLIP_REDIRECT_URI)
+        NSAppClip:
+          NSAppClipRequestEphemeralUserNotification: false
+          NSAppClipRequestLocationConfirmation: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.co.pendako.siop.rp.Clip
+  # The IdP side: what a SIOP app could put in front of the RP about itself.
+  # A separate app so the pure SIOPApp stays inside Core Section 7, and with
+  # no openid: scheme so it never competes with SIOPApp for requests.
+  SIOPAppliedIdPProbe:
+    type: application
+    platform: iOS
+    sources: [IdPProbe]
+    entitlements:
+      path: IdPProbe/IdPProbe.entitlements
+      properties:
+        com.apple.developer.devicecheck.appattest-environment: development
+    info:
+      path: IdPProbe/Info.plist
+      properties:
+        CFBundleDisplayName: IdP Probe
+        UILaunchScreen: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.co.pendako.siop.probe
+  # SIOPApp with the attestation claim (docs/decisions/0018): SIOPApp's own
+  # sources, all but its @main, and an @main of its own that injects the App
+  # Attest claim provider. It registers openid: as SIOPApp does, and iOS does
+  # not say which of two apps opens it, so install only one of them.
+  SIOPAppliedIdP:
+    type: application
+    platform: iOS
+    sources:
+      - path: ../../ios/SIOPApp/Sources
+        excludes: [SIOPApp.swift]
+      - path: AppliedIdP
+    dependencies:
+      - package: SIOPKit
+    entitlements:
+      path: AppliedIdP/AppliedIdP.entitlements
+      properties:
+        com.apple.developer.devicecheck.appattest-environment: development
+    info:
+      path: AppliedIdP/Info.plist
+      properties:
+        CFBundleDisplayName: SIOP Applied
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # Section 7.1: the Self-Issued OP authorization endpoint is `openid:`.
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleTypeRole: Editor
+            CFBundleURLSchemes: [openid]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.co.pendako.siop.applied
+        TARGETED_DEVICE_FAMILY: "1,2"
+    scheme:
+      testTargets: [SIOPAppliedIdPTests]
+  SIOPAppliedIdPTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [AppliedIdPTests]
+    dependencies:
+      - target: SIOPAppliedIdP
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.co.pendako.siop.applied.tests
+        GENERATE_INFOPLIST_FILE: YES

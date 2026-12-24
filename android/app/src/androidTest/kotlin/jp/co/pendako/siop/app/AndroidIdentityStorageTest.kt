@@ -96,7 +96,7 @@ class AndroidIdentityStorageTest {
     // the client_id (docs/decisions/0003). The RP knows the subject it makes.
     @Test
     fun aKeyFromTheKeyPerRpVersionIsTakenOverWhenItsRpAsks() {
-        val earlier = keys.createKey(SiopKeyStore.alias(prefix, clientId), SigningAlgorithm.RS256)
+        val earlier = keys.createKey(SiopKeyStore.alias(prefix, clientId), SigningAlgorithm.RS256, clientId)
 
         val adopted = store(adopts = true).identitiesFor(clientId).single()
 

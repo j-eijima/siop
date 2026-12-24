@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Replaces the pure app's name, so the two can be told apart. -->
+<resources>
+    <string name="app_name">SIOP Applied</string>
+</resources>

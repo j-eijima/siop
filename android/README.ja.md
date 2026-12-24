@@ -65,6 +65,12 @@ val response = SelfIssuedOp.respond(request, store.keyProvider(identity))
 // response.redirectUrl を開いて RP に id_token をフラグメントで返す
 ```
 
+`SelfIssuedOp.respond` と `SelfIssuedIdToken.issue` は `additionalClaims` を受け取り、Section 7.4 が
+認めるとおり、ほかのクレームと一緒に署名する。トークンが設定するクレーム(`iss`、`sub`、`sub_jwk`、
+`aud`、`nonce`、`iat`、`exp`)を置き換えるものは拒む。`SiopIdentityKeys.createKey` には、その鍵が
+応答する `client_id` を渡す。鍵について何かを記録するキーストアのため。どちらも
+[applied の実装例](../applied/android/README.ja.md)が使い、ここでは使わない。
+
 ## siop-issue
 
 リクエストに対するトークンを Swift 版 `siop-issue` と同じ形式で出力する。どちらの実装の
@@ -126,6 +132,10 @@ val response = SelfIssuedOp.respond(request, store.keyProvider(identity))
 記録は、その識別子で署名した応答がアプリを出る前にストレージへ同期する。RP が知った sub を、
 端末が忘れることはない。
 
+鍵と、応答ごとに足すクレームは、`Application` が `SiopParts` を実装していればそこから受け取り、
+そうでなければ上の鍵を使ってクレームは足さない。このアプリは独自の `Application` を持たない。
+[applied の実装例](../applied/android/README.ja.md)が持つ。
+
 ユーザーの答えを待っているリクエストは、答えるまで activity の saved state に残す。その間に
 Android がプロセスを終了しても戻ってくる。答え終わったリクエストは戻らない。
 
@@ -144,7 +154,8 @@ adb shell am start -a android.intent.action.VIEW \
 
 - `AuthenticationSessionTest`(`src/test/`)— セッションが決めることを JVM で確かめる。応答前に
   鍵を作らない、選んだ識別子で署名する、別の RP には応答しない、別のアルゴリズムの識別子では
-  応答しない、識別子を読めなければ止まる
+  応答しない、識別子を読めなければ止まる、`ResponseClaims` が足すクレームを署名に含め、集められ
+  なければ何も送らない
 - `AuthenticationFlowTest` — 画面。端末の言語によらず英語で表示して確かめる
 - `AndroidIdentityStorageTest` — Keystore と記録ファイル。キーストアの中で署名した RS256 と ES256 の
   トークンが検証を通ること、RP ごとの鍵が引き継がれることを含む

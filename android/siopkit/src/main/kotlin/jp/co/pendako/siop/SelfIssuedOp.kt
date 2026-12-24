@@ -1,5 +1,7 @@
 package jp.co.pendako.siop
 
+import kotlinx.serialization.json.JsonObject
+
 /**
  * Self-Issued OpenID Provider (OpenID Connect Core 1.0 Section 7).
  *
@@ -24,20 +26,22 @@ class SelfIssuedOp(private val keyStore: SiopKeyStore) {
         request: AuthorizationRequest,
         nowEpochSeconds: Long = System.currentTimeMillis() / 1000,
     ): AuthenticationResponse =
-        respond(request, keyStore.keyProvider(request.clientId, request.signingAlgorithm), nowEpochSeconds)
+        respond(request, keyStore.keyProvider(request.clientId, request.signingAlgorithm), nowEpochSeconds = nowEpochSeconds)
 
     companion object {
         /**
          * Issues for an already-parsed request, signed with [key] — the key of
          * the identity the user chose to answer as. A key that does not sign
-         * the algorithm the request asked for is refused.
+         * the algorithm the request asked for is refused. [additionalClaims]
+         * are signed into the ID Token as [SelfIssuedIdToken.issue] describes.
          */
         fun respond(
             request: AuthorizationRequest,
             key: SiopKeyProvider,
+            additionalClaims: JsonObject = JsonObject(emptyMap()),
             nowEpochSeconds: Long = System.currentTimeMillis() / 1000,
         ): AuthenticationResponse {
-            val idToken = SelfIssuedIdToken.issue(request, key, nowEpochSeconds = nowEpochSeconds)
+            val idToken = SelfIssuedIdToken.issue(request, key, additionalClaims, nowEpochSeconds = nowEpochSeconds)
             return AuthenticationResponse(idToken, request.state, request.clientId)
         }
     }

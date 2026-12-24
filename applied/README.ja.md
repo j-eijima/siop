@@ -1,0 +1,77 @@
+# Applied の実装例
+
+[English](README.md) | **日本語**
+
+Pure の実装例の上に、OS 固有の保証を足した実装例。どの OpenID 仕様にも含まれず、適合の判定は
+これに依存しない([0016](../docs/decisions/0016-pure-and-applied-examples.md))。
+
+## 各部分の置き場所
+
+| ディレクトリ | 中身 |
+|---|---|
+| [ios/](ios/) | App Clip としての RP、App Attest を付ける SIOP アプリ、端末で何が使えるかを試す試験アプリ |
+| [android/](android/) | Key Attestation を付ける SIOP アプリ。Pure のアプリのソースから作る |
+| [rp/](rp/) | 2 種類のアテステーションを検証する RP 側の検証器 |
+
+認証の流れは [ios/auth-sequence.png](ios/auth-sequence.png) に図にしてある。
+
+## 応答したアプリのアテステーション
+
+`openid:` は、登録したどのアプリでも開ける。リクエストの行き先を OS に保証させる代わりに、
+SIOP アプリが応答の中で自分が何のアプリかを証明し、RP は受け入れないアプリからの応答を弾く
+([0018](../docs/decisions/0018-request-leg-covered-by-attestation.md))。それ以外の点で ID Token は
+純粋な Self-Issued ID Token であり、下のクレームを無視する RP はそのまま検証できる。
+
+### クレーム
+
+ID Token に 1 つだけクレームを足し、一緒に署名する。
+
+```
+"https://github.com/j-eijima/siop/claims/attestation": { "fmt": "…", … }
+```
+
+名前を URI にしているのは、登録済みのクレームと衝突させないため(RFC 7519 4.2 節)。
+
+#### `fmt: "apple-appattest"`(iOS)
+
+App Attest はトークンに署名する Secure Enclave の鍵を証明できないので、識別子ごとに(つまり RP ごとに、RP 間で共有せずに)専用の鍵を作って
+それを証明し、応答ごとに assertion を作る。
+
+| メンバー | 値 |
+|---|---|
+| `key_id` | App Attest の鍵 ID。`DCAppAttestService` が返す base64 のまま |
+| `attestation` | attestation object の base64url。鍵を作ったときに一度だけ作り、毎回の応答に付ける。RP は状態を持たずに検証できる |
+| `assertion` | この応答のために作った assertion の base64url |
+
+client data hash は次のとおり。`H` は SHA-256、`‖` は 32 バイトのダイジェストの連結。
+
+- attestation: `H( H("siop-attestation") ‖ H(aud) ‖ H(sub) )` — 鍵をこの RP でのこの識別子に結び付ける
+- assertion: `H( H("siop-assertion") ‖ H(aud) ‖ H(sub) ‖ H(nonce) )` — この応答に結び付ける
+
+`aud`・`sub`・`nonce` は ID Token に入っている UTF-8 の文字列。
+
+#### `fmt: "android-key"`(Android)
+
+Key Attestation は識別子の署名鍵そのものを証明するので、クレームはその鍵の証明書チェーンだけで、
+応答ごとに作るものは無い。`nonce` は ID Token 自身の署名が守る。
+
+| メンバー | 値 |
+|---|---|
+| `x5c` | DER 証明書の base64(base64url ではない)の配列。葉が先頭で、`KeyStore.getCertificateChain` が返す順 |
+
+鍵を生成するときに設定する attestation challenge は `H( H("siop-attestation") ‖ H(aud) )`。
+鍵はまだ無いので `sub` は入れられないが、葉の公開鍵が `sub_jwk` になる。
+
+### RP が確かめること
+
+どちらの形式でも、まず ID Token が 7.5 節の検証をすべて通る。そのうえで次を確かめる。
+
+| | apple-appattest | android-key |
+|---|---|---|
+| チェーン | Apple の App Attest ルートまで | Google のアテステーションのルートまで。どの証明書も Google の失効リストに無い |
+| どのアプリか | `rpIdHash` が、受け入れる `TEAMID.bundle.id` の SHA-256 | `attestationApplicationId` が、受け入れるパッケージ名と署名証明書のダイジェストを示す |
+| 識別子との結び付き | attestation の client data hash が上のとおり。`key_id` が葉の公開鍵の SHA-256 | 葉の公開鍵が `sub_jwk` |
+| 応答との結び付き | 証明された鍵による、`authenticatorData ‖ assertion の client data hash` への署名 | ID Token の署名 |
+| 端末 | `aaguid` が `appattest`(本番)か `appattestdevelop`(開発。設定したときだけ受け入れる) | `verifiedBootState` が VERIFIED。セキュリティレベルが TEE か StrongBox |
+
+受け入れるアプリの一覧は、RP 自身の設定として持つ。

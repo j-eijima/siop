@@ -69,6 +69,16 @@
         }
       }
     },
+    "A claim the ID Token sets itself cannot be replaced: %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID Token が自ら設定するクレームは置き換えられません: %@"
+          }
+        }
+      }
+    },
     "A new key and identity for this RP will be created when you answer" : {
       "localizations" : {
         "ja" : {

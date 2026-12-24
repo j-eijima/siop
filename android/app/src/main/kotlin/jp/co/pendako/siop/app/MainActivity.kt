@@ -15,6 +15,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import java.io.File
+import jp.co.pendako.siop.SiopIdentityKeys
 import jp.co.pendako.siop.SiopIdentityStore
 
 class MainActivity : ComponentActivity() {
@@ -82,15 +83,21 @@ class MainActivity : ComponentActivity() {
  * that, but its saved state does: the request waiting is kept there until it
  * is answered, and a new model takes it up again, so the RP is not left
  * waiting for an answer that will never come.
+ *
+ * Its keys and the claims added to each response come from the application
+ * when that is a [SiopParts], and are this app's own otherwise.
  */
 class SessionModel(application: Application, savedState: SavedStateHandle) : AndroidViewModel(application) {
+    private val parts: SiopParts = application as? SiopParts ?: object : SiopParts {}
+
     val session = AuthenticationSession(
         store = SiopIdentityStore(
             records = FileIdentityRecords(File(application.noBackupFilesDir, "identities")),
-            keys = AndroidKeystoreIdentityKeys(),
+            keys = parts.identityKeys(),
             aliasPrefix = KEY_ALIAS_PREFIX,
             adoptsPerRpKeys = true,
         ),
+        responseClaims = parts.responseClaims(),
         onPendingChange = { savedState[PENDING_REQUEST] = it },
     )
 
@@ -101,6 +108,18 @@ class SessionModel(application: Application, savedState: SavedStateHandle) : And
     companion object {
         const val PENDING_REQUEST = "pending-request"
     }
+}
+
+/**
+ * What an app built on this one can replace, by having its `Application`
+ * implement this. Each default is what this app does on its own.
+ */
+interface SiopParts {
+    /** Where identities' keys are made and kept. */
+    fun identityKeys(): SiopIdentityKeys = AndroidKeystoreIdentityKeys()
+
+    /** Claims signed into each response beyond the ones Section 7.4 requires. */
+    fun responseClaims(): ResponseClaims = ResponseClaims.NONE
 }
 
 /**
