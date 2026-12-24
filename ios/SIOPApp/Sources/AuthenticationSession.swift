@@ -29,7 +29,7 @@ final class AuthenticationSession: ObservableObject {
     enum Phase {
         case idle
         case consent(AuthorizationRequest)
-        /// The response is built and the redirect is being opened.
+        /// Preparing the response or opening its redirect.
         case delivering(clientID: String)
         case sent(clientID: String, redirectURL: URL)
         case declined(clientID: String)
@@ -105,6 +105,17 @@ final class AuthenticationSession: ObservableObject {
     /// is answering.
     @discardableResult
     func createIdentity(for clientID: String, algorithm: SigningAlgorithm, label: String, note: String) -> SIOPIdentity? {
+        guard case let .consent(request) = phase,
+              request.clientID == clientID,
+              request.idTokenSigningAlgorithm == algorithm else { return nil }
+        requestGeneration += 1
+        let generation = requestGeneration
+        phase = .delivering(clientID: clientID)
+        // Creating an identity selects a candidate; it does not approve it.
+        // Restore consent after this synchronous operation, unless superseded.
+        defer {
+            if generation == requestGeneration { phase = .consent(request) }
+        }
         do {
             let created = try store.createIdentity(for: clientID, algorithm: algorithm, label: label, note: note)
             refresh()
@@ -205,6 +216,11 @@ final class AuthenticationSession: ObservableObject {
     /// request registered, as any identity answering it must
     /// (docs/decisions/0017).
     func approve(_ request: AuthorizationRequest, as identity: SIOPIdentity?) {
+        guard case let .consent(current) = phase, current == request else { return }
+        requestGeneration += 1
+        let generation = requestGeneration
+        // Consume consent before creating a key or starting asynchronous work.
+        phase = .delivering(clientID: request.clientID)
         if let identity, identity.clientID != request.clientID {
             // Two RPs answered by one identity would be handed one subject.
             phase = .failed(String(localized: "This identity answers only \(identity.clientID). It cannot answer another RP."))
@@ -236,11 +252,8 @@ final class AuthenticationSession: ObservableObject {
             sign(request, as: signer, with: key, adding: [:])
             return
         }
-        // The claims are signed inside the token, so they come first. Gathering
-        // them can take a while; the consent screen goes now, so it cannot be
-        // answered twice, and whatever replaces this request in the meantime wins.
-        let generation = requestGeneration
-        phase = .delivering(clientID: request.clientID)
+        // Claims are signed inside the token. Whatever replaces this operation
+        // while they are gathered wins, including a reset or a new request.
         Task {
             let claims: [String: Any]
             do {
@@ -271,6 +284,9 @@ final class AuthenticationSession: ObservableObject {
 
     /// Section 3.1.2.6: tell the RP the user declined rather than leaving it hanging.
     func decline(_ request: AuthorizationRequest) {
+        guard case let .consent(current) = phase, current == request else { return }
+        requestGeneration += 1
+        phase = .delivering(clientID: request.clientID)
         do {
             let response = try AuthenticationErrorResponse(request: request)
             deliver(response.redirectURL, to: request.clientID) { clientID, _ in

@@ -152,9 +152,10 @@ final class AuthenticationSessionTests: XCTestCase {
 
     func testTheResponseIsSignedAsTheChosenIdentity() throws {
         let deliveries = Deliveries()
-        let session = AuthenticationSession(store: .ephemeral(), open: deliveries.open)
-        let personal = try XCTUnwrap(session.createIdentity(for: clientID, algorithm: .rs256, label: "個人用", note: ""))
-        let testing = try XCTUnwrap(session.createIdentity(for: clientID, algorithm: .rs256, label: "テスト用", note: ""))
+        let store = SIOPIdentityStore.ephemeral()
+        let personal = try store.createIdentity(for: clientID, algorithm: .rs256, label: "個人用", note: "")
+        let testing = try store.createIdentity(for: clientID, algorithm: .rs256, label: "テスト用", note: "")
+        let session = AuthenticationSession(store: store, open: deliveries.open)
 
         session.approve(try consent(session), as: testing)
 
@@ -166,8 +167,9 @@ final class AuthenticationSessionTests: XCTestCase {
     /// An identity answering a second RP would hand both the same subject.
     func testAnIdentityNeverAnswersAnotherRP() throws {
         let deliveries = Deliveries()
-        let session = AuthenticationSession(store: .ephemeral(), open: deliveries.open)
-        let other = try XCTUnwrap(session.createIdentity(for: "https://other.example/cb", algorithm: .rs256, label: "別の RP", note: ""))
+        let store = SIOPIdentityStore.ephemeral()
+        let other = try store.createIdentity(for: "https://other.example/cb", algorithm: .rs256, label: "別の RP", note: "")
+        let session = AuthenticationSession(store: store, open: deliveries.open)
 
         session.approve(try consent(session), as: other)
 
@@ -179,9 +181,10 @@ final class AuthenticationSessionTests: XCTestCase {
 
     func testTheIdentityThatAnsweredLastIsOfferedFirst() throws {
         let deliveries = Deliveries()
-        let session = AuthenticationSession(store: .ephemeral(), open: deliveries.open)
-        _ = try XCTUnwrap(session.createIdentity(for: clientID, algorithm: .rs256, label: "a", note: ""))
-        let b = try XCTUnwrap(session.createIdentity(for: clientID, algorithm: .rs256, label: "b", note: ""))
+        let store = SIOPIdentityStore.ephemeral()
+        _ = try store.createIdentity(for: clientID, algorithm: .rs256, label: "a", note: "")
+        let b = try store.createIdentity(for: clientID, algorithm: .rs256, label: "b", note: "")
+        let session = AuthenticationSession(store: store, open: deliveries.open)
 
         session.approve(try consent(session), as: b)
 
@@ -189,8 +192,9 @@ final class AuthenticationSessionTests: XCTestCase {
     }
 
     func testRenamingKeepsTheSubject() throws {
-        let session = AuthenticationSession(store: .ephemeral(), open: Deliveries().open)
-        let identity = try XCTUnwrap(session.createIdentity(for: clientID, algorithm: .rs256, label: "before", note: ""))
+        let store = SIOPIdentityStore.ephemeral()
+        let identity = try store.createIdentity(for: clientID, algorithm: .rs256, label: "before", note: "")
+        let session = AuthenticationSession(store: store, open: Deliveries().open)
         let before = session.subject(of: identity)
 
         session.relabel(identity, label: "after", note: "メモ")
@@ -267,8 +271,8 @@ final class AuthenticationSessionTests: XCTestCase {
         let keys = ForgetfulKeys()
         let deliveries = Deliveries()
         let store = SIOPIdentityStore(records: InMemoryIdentityRecords(), keys: keys, tagPrefix: "test")
+        _ = try store.createIdentity(for: clientID, algorithm: .rs256, label: "established", note: "")
         let session = AuthenticationSession(store: store, open: deliveries.open)
-        _ = try XCTUnwrap(session.createIdentity(for: clientID, algorithm: .rs256, label: "established", note: ""))
         keys.forgets = true
 
         let request = try consent(session)
@@ -285,8 +289,9 @@ final class AuthenticationSessionTests: XCTestCase {
     }
 
     func testDeletingRemovesTheIdentity() throws {
-        let session = AuthenticationSession(store: .ephemeral(), open: Deliveries().open)
-        let identity = try XCTUnwrap(session.createIdentity(for: clientID, algorithm: .rs256, label: "gone", note: ""))
+        let store = SIOPIdentityStore.ephemeral()
+        let identity = try store.createIdentity(for: clientID, algorithm: .rs256, label: "gone", note: "")
+        let session = AuthenticationSession(store: store, open: Deliveries().open)
 
         session.delete(identity)
 
@@ -301,8 +306,9 @@ final class AuthenticationSessionTests: XCTestCase {
     /// ES256, and the RS256 one is left as it was.
     func testAnES256RequestWithOnlyAnRS256IdentityCreatesAnES256One() throws {
         let deliveries = Deliveries()
-        let session = AuthenticationSession(store: .ephemeral(), open: deliveries.open)
-        let rsa = try XCTUnwrap(session.createIdentity(for: clientID, algorithm: .rs256, label: "rsa", note: ""))
+        let store = SIOPIdentityStore.ephemeral()
+        let rsa = try store.createIdentity(for: clientID, algorithm: .rs256, label: "rsa", note: "")
+        let session = AuthenticationSession(store: store, open: deliveries.open)
 
         let request = try consent(session, algorithm: .es256)
         XCTAssertEqual(request.idTokenSigningAlgorithm, .es256)
@@ -321,9 +327,10 @@ final class AuthenticationSessionTests: XCTestCase {
     /// The identity that already answers ES256 is the one offered for an
     /// ES256 request; the RS256 one is not.
     func testOnlyIdentitiesOfTheRegisteredAlgorithmAreOffered() throws {
-        let session = AuthenticationSession(store: .ephemeral(), open: Deliveries().open)
-        _ = try XCTUnwrap(session.createIdentity(for: clientID, algorithm: .rs256, label: "rsa", note: ""))
-        let ec = try XCTUnwrap(session.createIdentity(for: clientID, algorithm: .es256, label: "ec", note: ""))
+        let store = SIOPIdentityStore.ephemeral()
+        _ = try store.createIdentity(for: clientID, algorithm: .rs256, label: "rsa", note: "")
+        let ec = try store.createIdentity(for: clientID, algorithm: .es256, label: "ec", note: "")
+        let session = AuthenticationSession(store: store, open: Deliveries().open)
 
         let request = try consent(session, algorithm: .es256)
 
@@ -335,8 +342,9 @@ final class AuthenticationSessionTests: XCTestCase {
     /// asked to directly.
     func testAnIdentityOfAnotherAlgorithmCannotAnswer() throws {
         let deliveries = Deliveries()
-        let session = AuthenticationSession(store: .ephemeral(), open: deliveries.open)
-        let rsa = try XCTUnwrap(session.createIdentity(for: clientID, algorithm: .rs256, label: "rsa", note: ""))
+        let store = SIOPIdentityStore.ephemeral()
+        let rsa = try store.createIdentity(for: clientID, algorithm: .rs256, label: "rsa", note: "")
+        let session = AuthenticationSession(store: store, open: deliveries.open)
 
         session.approve(try consent(session, algorithm: .es256), as: rsa)
 
@@ -378,6 +386,33 @@ final class AuthenticationSessionTests: XCTestCase {
         func forget(_ identity: SIOPIdentity) { forgotten.append(identity.id) }
     }
 
+    /// Suspends claims until the test releases all pending calls.
+    @MainActor
+    private final class SlowClaims: AdditionalClaimsProvider {
+        private(set) var calls = 0
+        private var pending: [CheckedContinuation<Void, Never>] = []
+        private var released = false
+
+        func claims(for request: AuthorizationRequest, identity: SIOPIdentity, subject: String) async throws -> [String: Any] {
+            calls += 1
+            await withCheckedContinuation { continuation in
+                if released {
+                    continuation.resume()
+                } else {
+                    pending.append(continuation)
+                }
+            }
+            return [:]
+        }
+
+        func release() {
+            released = true
+            let continuations = pending
+            pending.removeAll()
+            for continuation in continuations { continuation.resume() }
+        }
+    }
+
     private struct Refused: Error {}
 
     /// Runs the main actor until `condition` holds or a second has passed.
@@ -395,6 +430,124 @@ final class AuthenticationSessionTests: XCTestCase {
                 .map { String($0.dropFirst("id_token=".count)) }
         )
         return try SelfIssuedIDTokenValidator.validate(idToken: token, expectedAudience: clientID, expectedNonce: "n1")
+    }
+
+    func testApprovingTwiceWithSlowClaimsCreatesOnlyOneIdentityAndResponse() async throws {
+        try await checkRepeatedApproval(existingIdentity: false)
+    }
+
+    func testApprovingAnExistingIdentityTwiceWithSlowClaimsSendsOnlyOneResponse() async throws {
+        try await checkRepeatedApproval(existingIdentity: true)
+    }
+
+    private func checkRepeatedApproval(existingIdentity: Bool) async throws {
+        let store = SIOPIdentityStore.ephemeral()
+        let identity = existingIdentity ? try store.createIdentity(for: clientID, algorithm: .rs256) : nil
+        let deliveries = Deliveries()
+        let provider = SlowClaims()
+        defer { provider.release() }
+        let session = AuthenticationSession(store: store, additionalClaims: provider, open: deliveries.open)
+        let request = try consent(session)
+
+        session.approve(request, as: identity)
+        session.approve(request, as: identity)
+
+        guard case .delivering = session.phase else { return XCTFail("Consent was not consumed synchronously") }
+        XCTAssertEqual(try store.allIdentities().count, 1)
+        await waitUntil { provider.calls > 0 }
+        XCTAssertEqual(provider.calls, 1)
+        XCTAssertTrue(deliveries.urls.isEmpty)
+        provider.release()
+        await waitUntil { !deliveries.urls.isEmpty }
+
+        XCTAssertEqual(deliveries.urls.count, 1)
+        XCTAssertEqual(try store.allIdentities().count, 1)
+        let signer = try XCTUnwrap(session.identities.first)
+        if let identity { XCTAssertEqual(signer.id, identity.id) }
+        XCTAssertEqual(try subject(in: XCTUnwrap(deliveries.urls.first)), session.subject(of: signer))
+        deliveries.completions.first?(true)
+        session.approve(request, as: signer)
+        XCTAssertEqual(deliveries.urls.count, 1)
+    }
+
+    func testApproveThenDeclineWithSlowClaimsDeliversOnlyApproval() async throws {
+        let deliveries = Deliveries()
+        let provider = SlowClaims()
+        defer { provider.release() }
+        let session = AuthenticationSession(store: .ephemeral(), additionalClaims: provider, open: deliveries.open)
+        let request = try consent(session)
+
+        session.approve(request, as: nil)
+        session.decline(request)
+        await waitUntil { provider.calls > 0 }
+        XCTAssertEqual(provider.calls, 1)
+        XCTAssertTrue(deliveries.urls.isEmpty)
+        provider.release()
+        await waitUntil { !deliveries.urls.isEmpty }
+
+        XCTAssertEqual(deliveries.urls.count, 1)
+        XCTAssertNotNil(try subject(in: XCTUnwrap(deliveries.urls.first)))
+        deliveries.completions.first?(true)
+        guard case .sent = session.phase else { return XCTFail("Approval did not win") }
+    }
+
+    func testConsentOperationsIgnoreAnOldRequest() throws {
+        let store = SIOPIdentityStore.ephemeral()
+        let deliveries = Deliveries()
+        let session = AuthenticationSession(store: store, open: deliveries.open)
+        let first = try consent(session)
+        let second = try consent(session, nonce: "n2")
+
+        session.approve(first, as: nil)
+        session.decline(first)
+
+        guard case let .consent(current) = session.phase else { return XCTFail("Old request consumed consent") }
+        XCTAssertEqual(current, second)
+        XCTAssertTrue(try store.allIdentities().isEmpty)
+        XCTAssertTrue(deliveries.urls.isEmpty)
+    }
+
+    func testCreatingAnIdentityRequiresConsentAndStopsAfterApproval() throws {
+        let store = SIOPIdentityStore.ephemeral()
+        let deliveries = Deliveries()
+        let session = AuthenticationSession(store: store, open: deliveries.open)
+        XCTAssertNil(session.createIdentity(for: clientID, algorithm: .rs256, label: "idle", note: ""))
+        let request = try consent(session)
+        XCTAssertNil(session.createIdentity(for: "https://other.example/cb", algorithm: .rs256, label: "other", note: ""))
+        XCTAssertNil(session.createIdentity(for: clientID, algorithm: .es256, label: "wrong algorithm", note: ""))
+        let identity = try XCTUnwrap(session.createIdentity(for: clientID, algorithm: .rs256, label: "chosen", note: ""))
+        guard case .consent = session.phase else { return XCTFail("Creating a candidate must preserve consent") }
+
+        session.approve(request, as: identity)
+        XCTAssertNil(session.createIdentity(for: clientID, algorithm: .rs256, label: "late", note: ""))
+        session.decline(request)
+        session.approve(request, as: identity)
+        XCTAssertEqual(try store.allIdentities().count, 1)
+        XCTAssertEqual(deliveries.urls.count, 1, "Delivery without a provider remains synchronous")
+    }
+
+    func testSlowClaimsFromAnOldRequestAreDiscardedAfterANewApproval() async throws {
+        let deliveries = Deliveries()
+        let provider = SlowClaims()
+        defer { provider.release() }
+        let store = SIOPIdentityStore.ephemeral()
+        let session = AuthenticationSession(store: store, additionalClaims: provider, open: deliveries.open)
+        session.approve(try consent(session), as: nil)
+        await waitUntil { provider.calls == 1 }
+        let identity = try XCTUnwrap(try store.allIdentities().first)
+        session.approve(try consent(session, nonce: "n2"), as: identity)
+        await waitUntil { provider.calls == 2 }
+        XCTAssertEqual(provider.calls, 2)
+
+        provider.release()
+        await waitUntil { !deliveries.urls.isEmpty }
+        XCTAssertEqual(deliveries.urls.count, 1)
+        let redirect = try XCTUnwrap(deliveries.urls.first)
+        let fragment = try XCTUnwrap(URLComponents(url: redirect, resolvingAgainstBaseURL: false)?.fragment)
+        let token = try XCTUnwrap(fragment.split(separator: "&").first { $0.hasPrefix("id_token=") })
+        _ = try SelfIssuedIDTokenValidator.validate(
+            idToken: String(token.dropFirst("id_token=".count)), expectedAudience: clientID, expectedNonce: "n2"
+        )
     }
 
     func testAdditionalClaimsAreGatheredForTheSignerAndSignedInside() async throws {
@@ -451,8 +604,9 @@ final class AuthenticationSessionTests: XCTestCase {
 
     func testDeletingAnIdentityTellsTheProvider() throws {
         let provider = FixedClaims()
-        let session = AuthenticationSession(store: .ephemeral(), additionalClaims: provider, open: Deliveries().open)
-        let identity = try XCTUnwrap(session.createIdentity(for: clientID, algorithm: .rs256, label: "gone", note: ""))
+        let store = SIOPIdentityStore.ephemeral()
+        let identity = try store.createIdentity(for: clientID, algorithm: .rs256, label: "gone", note: "")
+        let session = AuthenticationSession(store: store, additionalClaims: provider, open: Deliveries().open)
 
         session.delete(identity)
 
