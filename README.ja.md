@@ -38,7 +38,7 @@ Self-Issued OpenID Provider (SIOP) は、認証サーバを置かずに端末自
 | 状態 | Final(OpenID Connect Core 1.0 の一部) | Draft | Final(1.0) |
 | 応答が証明するもの | 鍵の所持。`sub` はそのサムプリント | 鍵の所持、または DID の管理 | 発行者が署名し、ウォレットが持つクレデンシャル |
 | ID Token の発行者 | `https://self-issued.me` | 主体自身(`iss` = `sub`) | ID Token ではなく、クレデンシャルを入れた `vp_token` |
-| 第三者が保証する値 | ID Token の中の Aggregated Claims(Core 5.6.2) | 対象外 | プロトコルの目的そのもの |
+| 第三者が保証する値 | ID Token の中の Aggregated Claims(Core 5.6.2) | Aggregated Claims または Distributed Claims(Core 5.6.2)、または OpenID4VP([1.2 節](https://openid.net/specs/openid-connect-self-issued-v2-1_0.html#section-1.2)) | プロトコルの目的そのもの |
 | 選択的開示 | 無し | 無し | 有り(SD-JWT VC、mdoc) |
 | ウォレットの呼び出し | `openid:`。どのアプリが開くかを OS は保証しない | `openid:`、またはディスカバリーで見つけたウォレット自身の https URL | 同じ選択肢か、ブラウザの Digital Credentials API |
 | 同じ端末で別のアプリが応答する | 応答したアプリのアテステーションで補う。Applied の例([0018](docs/decisions/0018-request-leg-covered-by-attestation.md)) | ウォレットが https のエンドポイントを持つことで補う。代わりにディスカバリーが要る | Digital Credentials API ならブラウザがウォレットを選ぶ |

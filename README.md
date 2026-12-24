@@ -42,7 +42,7 @@ proves and in what they ask of the platform.
 | Status | Final (part of OpenID Connect Core 1.0) | Draft | Final (1.0) |
 | What the answer proves | Possession of a key; the subject is its thumbprint | Possession of a key, or control of a DID | Credentials an issuer signed, held by the wallet |
 | Issuer of the ID Token | `https://self-issued.me` | The subject itself (`iss` = `sub`) | Not an ID Token: a `vp_token` with the credentials |
-| Values a third party vouches for | Aggregated Claims inside the ID Token (Core 5.6.2) | Not its concern | The point of the protocol |
+| Values a third party vouches for | Aggregated Claims inside the ID Token (Core 5.6.2) | Aggregated or Distributed Claims (Core 5.6.2), or OpenID4VP ([Section 1.2](https://openid.net/specs/openid-connect-self-issued-v2-1_0.html#section-1.2)) | The point of the protocol |
 | Selective disclosure | No | No | Yes (SD-JWT VC, mdoc) |
 | Reaching the wallet | `openid:`; the OS does not guarantee which app opens it | `openid:` or a wallet's own https URL, found by discovery | Same choices, or the browser's Digital Credentials API |
 | Same device, wrong app answers | Covered by attestation of the app that answered, as an applied example ([0018](docs/decisions/0018-request-leg-covered-by-attestation.md)) | Covered by a claimed https endpoint, at the cost of discovery | The Digital Credentials API lets the browser pick the wallet |
