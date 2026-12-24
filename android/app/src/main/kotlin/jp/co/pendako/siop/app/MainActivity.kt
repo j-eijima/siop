@@ -14,9 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import java.io.File
+import jp.co.pendako.siop.AuthorizationRequest
+import jp.co.pendako.siop.SiopIdentity
 import jp.co.pendako.siop.SiopIdentityKeys
 import jp.co.pendako.siop.SiopIdentityStore
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model: SessionModel by viewModels()
@@ -28,7 +32,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             SiopTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    RootScreen(session = model.session, onRespond = ::openRedirect)
+                    RootScreen(model = model, onRespond = ::openRedirect)
                 }
             }
         }
@@ -76,7 +80,7 @@ class MainActivity : ComponentActivity() {
 
 /**
  * Holds the session across configuration changes, so turning the device
- * mid-consent keeps the request on screen.
+ * mid-consent keeps the request on screen and mid-approval keeps gathering.
  *
  * Android can also end the process while a request waits for the user — the
  * user switched away to check who is asking, say. The model does not survive
@@ -87,22 +91,29 @@ class MainActivity : ComponentActivity() {
  * Its keys and the claims added to each response come from the application
  * when that is a [SiopParts], and are this app's own otherwise.
  */
-class SessionModel(application: Application, savedState: SavedStateHandle) : AndroidViewModel(application) {
-    private val parts: SiopParts = application as? SiopParts ?: object : SiopParts {}
-
-    val session = AuthenticationSession(
-        store = SiopIdentityStore(
-            records = FileIdentityRecords(File(application.noBackupFilesDir, "identities")),
-            keys = parts.identityKeys(),
-            aliasPrefix = KEY_ALIAS_PREFIX,
-            adoptsPerRpKeys = true,
+class SessionModel internal constructor(
+    application: Application,
+    val session: AuthenticationSession,
+) : AndroidViewModel(application) {
+    constructor(application: Application, savedState: SavedStateHandle) : this(
+        application,
+        AuthenticationSession(
+            store = SiopIdentityStore(
+                records = FileIdentityRecords(File(application.noBackupFilesDir, "identities")),
+                keys = (application as? SiopParts ?: object : SiopParts {}).identityKeys(),
+                aliasPrefix = KEY_ALIAS_PREFIX,
+                adoptsPerRpKeys = true,
+            ),
+            responseClaims = (application as? SiopParts ?: object : SiopParts {}).responseClaims(),
+            onPendingChange = { savedState[PENDING_REQUEST] = it },
         ),
-        responseClaims = parts.responseClaims(),
-        onPendingChange = { savedState[PENDING_REQUEST] = it },
-    )
-
-    init {
+    ) {
         savedState.get<String>(PENDING_REQUEST)?.let(session::receive)
+    }
+
+    /** Approval belongs to the retained model, not to a screen composition. */
+    fun approve(request: AuthorizationRequest, identity: SiopIdentity?, deliver: (String) -> Boolean) {
+        viewModelScope.launch { session.approve(request, identity, deliver) }
     }
 
     companion object {

@@ -71,7 +71,10 @@ class AuthenticationSession(
     private fun enter(next: Phase, requestUrl: String? = null) {
         generation++
         phase = next
-        onPendingChange(if (next is Phase.Consent) requestUrl else null)
+        // Gathering has not answered the request yet; keep its saved URL.
+        if (next !is Phase.Delivering) {
+            onPendingChange(if (next is Phase.Consent) requestUrl else null)
+        }
     }
 
     // Identities
@@ -215,7 +218,7 @@ class AuthenticationSession(
             refresh()
             response.redirectUrl
         } catch (cause: CancellationException) {
-            if (generation == approvalGeneration) reset()
+            // Keep the pending URL so a new session can offer consent again.
             throw cause
         } catch (cause: Exception) {
             if (generation != approvalGeneration) return

@@ -2,6 +2,8 @@ package jp.co.pendako.siop.app
 
 import android.content.res.Configuration
 import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
@@ -11,7 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -20,6 +22,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.net.URLEncoder
 import java.util.Locale
@@ -34,6 +38,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -58,7 +63,7 @@ class AuthenticationFlowTest {
 
     // A blank host rather than MainActivity, which sets its own content.
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val clientId = "https://client.example.org/cb"
     private val requestUrl =
@@ -72,7 +77,15 @@ class AuthenticationFlowTest {
         AuthenticationSession(store).also { session -> url?.let(session::receive) }
 
     private fun show(session: AuthenticationSession, onRespond: (String) -> Boolean = { true }) {
-        composeRule.setContent { English { SiopTheme { RootScreen(session, onRespond) } } }
+        lateinit var model: SessionModel
+        composeRule.runOnUiThread {
+            model = ViewModelProvider(composeRule.activity, object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    SessionModel(composeRule.activity.application, session) as T
+            })[SessionModel::class.java]
+        }
+        composeRule.setContent { English { SiopTheme { RootScreen(model, onRespond) } } }
     }
 
     @Test
@@ -93,6 +106,48 @@ class AuthenticationFlowTest {
             release.complete(Unit)
             composeRule.waitUntil(5000) { session.phase is AuthenticationSession.Phase.Sent }
             composeRule.runOnIdle { assertTrue(delivered) }
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
+    @Test
+    fun recreatingDuringSlowClaimsStillDeliversTheResponse() {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val session = AuthenticationSession(SiopIdentityStore.ephemeral(), ResponseClaims { _, _, _ ->
+            started.complete(Unit)
+            release.await()
+            JsonObject(emptyMap())
+        })
+        session.receive(requestUrl)
+        val redirects = mutableListOf<String>()
+        val deliver: (String) -> Boolean = { redirects += it; true }
+        show(session, deliver)
+        try {
+            composeRule.onNodeWithTag("approve").performClick()
+            composeRule.waitUntil(5000) { started.isCompleted }
+            composeRule.onNodeWithTag("response-delivering").assertIsDisplayed()
+
+            composeRule.activityRule.scenario.recreate()
+            composeRule.activityRule.scenario.onActivity { activity ->
+                val retained = ViewModelProvider(activity)[SessionModel::class.java]
+                assertSame(session, retained.session)
+                // The blank host has no onCreate content of its own.
+                activity.setContent { English { SiopTheme { RootScreen(retained, deliver) } } }
+                assertTrue(redirects.isEmpty())
+            }
+            composeRule.onNodeWithTag("response-delivering").assertIsDisplayed()
+            release.complete(Unit)
+            composeRule.waitUntil(5000) { session.phase is AuthenticationSession.Phase.Sent }
+            composeRule.runOnIdle {
+                assertEquals(1, redirects.size)
+                SelfIssuedIdTokenValidator.validate(
+                    redirects.single().substringAfter("#id_token=").substringBefore("&"),
+                    clientId,
+                    "n-0S6_WzA2Mj",
+                )
+            }
         } finally {
             release.complete(Unit)
         }

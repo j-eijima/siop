@@ -22,7 +22,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -36,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 
 /**
  * @param onRespond opens the RP's redirect URI, returning false when no app can
@@ -44,8 +42,8 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun RootScreen(session: AuthenticationSession, onRespond: (String) -> Boolean) {
-    val scope = rememberCoroutineScope()
+fun RootScreen(model: SessionModel, onRespond: (String) -> Boolean) {
+    val session = model.session
     // Test tags double as resource ids, so the end-to-end test — which drives
     // the browser and the app together through UI Automator — can find the
     // buttons whatever language the device is in.
@@ -56,7 +54,7 @@ fun RootScreen(session: AuthenticationSession, onRespond: (String) -> Boolean) {
             is AuthenticationSession.Phase.Consent -> ConsentScreen(
                 session = session,
                 request = phase.request,
-                onApprove = { identity -> scope.launch { session.approve(phase.request, identity, onRespond) } },
+                onApprove = { identity -> model.approve(phase.request, identity, onRespond) },
                 onDecline = { session.decline(phase.request, onRespond) },
             )
 

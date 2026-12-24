@@ -12,7 +12,9 @@ import jp.co.pendako.siop.SiopIdentityRecords
 import jp.co.pendako.siop.SiopIdentityStore
 import jp.co.pendako.siop.SiopKeyProvider
 import jp.co.pendako.siop.SiopKeyStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -349,7 +351,12 @@ class AuthenticationSessionTest {
         val request = consent(session)
         assertEquals(requestUrl(), kept.last())
 
-        runBlocking { session.approve(request, null, Deliveries()::deliver) }
+        runBlocking {
+            session.approve(request, null) {
+                assertEquals("The request must remain pending until redirect handoff", requestUrl(), kept.last())
+                true
+            }
+        }
         assertNull("応答済みのリクエストを残している", kept.last())
 
         session.receive(requestUrl(nonce = "n2"))
@@ -358,6 +365,49 @@ class AuthenticationSessionTest {
 
         session.receive("openid://?response_type=code&client_id=https%3A%2F%2Fc.example%2Fcb&scope=openid&nonce=n1")
         assertNull("処理できなかったリクエストを残している", kept.last())
+    }
+
+    @Test
+    fun cancelledGatheringKeepsTheRequestForRestoredConsent() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val kept = mutableListOf<String?>()
+        val store = SiopIdentityStore.ephemeral()
+        val session = AuthenticationSession(store, ResponseClaims { _, _, _ ->
+            started.complete(Unit)
+            release.await()
+            JsonObject(emptyMap())
+        }) { kept += it }
+        val deliveries = Deliveries()
+        val request = consent(session)
+        var cancellationRethrown = false
+        val approval = launch {
+            try {
+                session.approve(request, null, deliveries::deliver)
+            } catch (cause: CancellationException) {
+                cancellationRethrown = true
+                throw cause
+            }
+        }
+        try {
+            withTimeout(5000) { started.await() }
+            assertEquals(listOf(requestUrl()), kept)
+            withTimeout(5000) { approval.cancelAndJoin() }
+
+            assertTrue(cancellationRethrown)
+            assertEquals(AuthenticationSession.Phase.Delivering(clientId), session.phase)
+            assertEquals(listOf(requestUrl()), kept)
+            assertTrue(deliveries.urls.isEmpty())
+
+            val restored = AuthenticationSession(store)
+            restored.receive(requireNotNull(kept.last()))
+            assertEquals(AuthenticationSession.Phase.Consent(request), restored.phase)
+            restored.approve(request, restored.identities.single(), deliveries::deliver)
+            assertEquals(1, deliveries.urls.size)
+            assertTrue(restored.phase is AuthenticationSession.Phase.Sent)
+        } finally {
+            approval.cancelAndJoin()
+        }
     }
 
     // Delivery
