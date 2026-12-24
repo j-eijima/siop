@@ -189,3 +189,8 @@ CI で検査して強制する — 片方が無い、片方にだけ節が増え
 コーディングエージェントの設定はドキュメントではないので対象外
 (ローカルの `CLAUDE.md` は ignore し、`.claude/` は検査しない。`.gitignore` や `project.yml` を
 翻訳しないのと同じ)。`docs/specs/` の仕様書はドキュメントなので、他と同じに検査する。
+
+## 参加するには
+
+Issue と pull request を歓迎する。参加の仕方は [CONTRIBUTING.ja.md](CONTRIBUTING.ja.md) にある。
+参加者はドキュメントを片方の言語だけで書いてよく、もう片方はメンテナーがマージ前に書き足す。

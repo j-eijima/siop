@@ -203,3 +203,8 @@ Configuration for a coding agent is not documentation and is not part of this â€
 `CLAUDE.md` is ignored and `.claude/` is skipped, the way `.gitignore` and `project.yml` are not
 translated either. The specifications under `docs/specs/` are documentation, and are checked like
 the rest.
+
+## Contributing
+
+Issues and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says how to take part.
+Contributors may write documentation in one language; the maintainer adds the other before merging.

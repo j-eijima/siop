@@ -2,7 +2,8 @@
 """Checks that the documentation rules hold.
 
 Every directory that documents itself carries `README.md` in English and
-`README.ja.md` in Japanese. Keeping a translation honest is a manual job, but
+`README.ja.md` in Japanese, and the root carries `CONTRIBUTING.md` and
+`CONTRIBUTING.ja.md` the same way. Keeping a translation honest is a manual job, but
 the ways a pair silently falls apart are mechanical, so they are checked here:
 
 - a README exists in both languages
@@ -61,8 +62,14 @@ def heading_levels(text):
     return [len(match.group(1)) for match in HEADING.finditer(text)]
 
 
+# Documents kept as an English/Japanese pair. README describes a directory;
+# CONTRIBUTING, at the root only, says how to take part.
+PAIRED = ("README", "CONTRIBUTING")
+
+
 def check_pair(english, problems):
-    japanese = english.with_name("README.ja.md")
+    stem = english.name.removesuffix(".md")
+    japanese = english.with_name(f"{stem}.ja.md")
     shown = english.relative_to(ROOT)
 
     if not japanese.exists():
@@ -80,9 +87,9 @@ def check_pair(english, problems):
             f"(英語 {len(en_levels)} 個 {en_levels} / 日本語 {len(ja_levels)} 個 {ja_levels})"
         )
 
-    if "README.ja.md" not in en_text:
+    if japanese.name not in en_text:
         problems.append(f"{shown}: 日本語版への切り替えリンクがない")
-    if "README.md" not in ja_text:
+    if english.name not in ja_text:
         problems.append(f"{japanese.relative_to(ROOT)}: 英語版への切り替えリンクがない")
 
 
@@ -136,16 +143,18 @@ def main():
 
     for path in files:
         check_links(path, problems)
-        if path.name == "README.md":
-            check_pair(path, problems)
-        elif path.name == "README.ja.md" and not path.with_name("README.md").exists():
-            problems.append(f"{path.relative_to(ROOT)}: 英語版 README.md がない")
+        for stem in PAIRED:
+            if path.name == f"{stem}.md":
+                check_pair(path, problems)
+            elif path.name == f"{stem}.ja.md" and not path.with_name(f"{stem}.md").exists():
+                problems.append(f"{path.relative_to(ROOT)}: 英語版 {stem}.md がない")
 
     for path in files:
         name = path.name
         if path.parent == DECISIONS:
             continue
-        if name not in {"README.md", "README.ja.md"}:
+        contributing = path.parent == ROOT and name in {"CONTRIBUTING.md", "CONTRIBUTING.ja.md"}
+        if name not in {"README.md", "README.ja.md"} and not contributing:
             problems.append(
                 f"{path.relative_to(ROOT)}: 想定していない Markdown。"
                 " ドキュメントは README.md と README.ja.md の対で置く"
