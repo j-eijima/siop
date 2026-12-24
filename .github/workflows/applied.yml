@@ -1,0 +1,40 @@
+name: Applied
+
+on:
+  push:
+    branches: [main]
+    paths: ['applied/**', 'android/**', 'rp/public/**', '.github/workflows/applied.yml']
+  pull_request:
+    paths: ['applied/**', 'android/**', 'rp/public/**', '.github/workflows/applied.yml']
+
+jobs:
+  verifier:
+    # The attestation verifier has no dependencies. Node 26: the tests check
+    # every embedded root's self-signature, and Google's post-quantum root is
+    # ML-DSA-87, which older WebCrypto lacks.
+    name: Attestation verifier
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - name: node --test
+        working-directory: applied/rp
+        run: node --test
+
+  android:
+    # Built from the pure app's sources, so a change under android/ can break
+    # it too. Key Attestation itself needs a device: connectedDebugAndroidTest.
+    name: Applied Android unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Tests and build
+        working-directory: applied/android
+        run: ../../android/gradlew -p . test assembleDebug --console=plain
