@@ -1,4 +1,4 @@
-# SIOP
+# SIOP for OpenID Connect Core Section 7
 
 **English** | [日本語](README.ja.md)
 
