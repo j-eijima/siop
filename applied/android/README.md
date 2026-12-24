@@ -3,7 +3,7 @@
 **English** | [日本語](README.ja.md)
 
 The pure Android app ([android/](../../android/README.md)) with
-[Key Attestation of the app that answered](../README.md#attestation-of-the-app-that-answered): each
+[Key Attestation of the app that answered](../README.md#attested-siop-attestation-of-the-app-that-answered): each
 response gets a fresh throwaway P-256 key attested by the Android Keystore, and its ID Token
 carries that key's certificate chain as the claim `fmt: "android-key"`. Screens, records and the
 protocol are the pure app's, unchanged. Its application ID is `jp.co.pendako.siop.applied`.
