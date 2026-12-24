@@ -20,3 +20,7 @@ build/
 *.tfstate
 *.tfstate.*
 *.tfvars
+# Kotlin compiler caches
+.kotlin/
+# Xcode build products kept beside a project
+.build-device/
