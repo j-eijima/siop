@@ -33,6 +33,21 @@ compares with SIOPv2 and OpenID4VP is in the [top-level README](../README.md#how
 
 The sequence of an authentication is drawn in [ios/auth-sequence.png](ios/auth-sequence.png).
 
+## What has been checked where
+
+Examples here are only as good as what has been run. This is the current state.
+
+| Part | Simulator or emulator | Real device |
+|---|---|---|
+| iOS Attested SIOP (App Attest) | Unit tests; App Attest itself does not exist there | **Checked** on an iPad Pro 11-inch, iOS 26.7.3: a real attestation and assertion pass every check of the verifier ([fixture](rp/test/fixtures/apple-appattest-device.json)) |
+| Android Attested SIOP (Key Attestation) | **Checked** on an API 36 emulator; its chain ends at a Google test root, as expected | Not yet: no chain to a Google attestation root has been taken |
+| The RP as an App Clip | Builds | Not yet: whether a response reaches it, and whether the fragment survives |
+| The verifier | Every check, with both real fixtures above | — |
+
+Apple's credential certificate in the device fixture is valid for three days. The iOS app renews its
+App Attest key a day before the kept attestation expires, so an identity in daily use is re-attested
+about every two days. Apple may throttle attestation, so this rate is worth watching at scale.
+
 ## Attested SIOP: attestation of the app that answered
 
 `openid:` can be opened by any app that registers it. Instead of making the OS route the request,

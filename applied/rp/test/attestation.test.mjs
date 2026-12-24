@@ -422,3 +422,32 @@ describe("a real Key Attestation chain from the emulator", () => {
       { note: "device", securityLevel: "Software", verifiedBootState: "Unverified", deviceLocked: false, list: "softwareEnforced" });
   });
 });
+
+const APPLE_DEVICE = new URL("./fixtures/apple-appattest-device.json", import.meta.url);
+
+describe("a real App Attest attestation and assertion from a device", () => {
+  it("passes Section 7.5 and every attestation check, at the token's iat", { skip: !existsSync(APPLE_DEVICE) && "fixture not present" }, async () => {
+    const fixture = JSON.parse(readFileSync(APPLE_DEVICE, "utf8"));
+    const payload = JSON.parse(new TextDecoder().decode(base64Decode(fixture.id_token.split(".")[1])));
+    // Apple's credential certificate is valid for three days, so the fixture
+    // is judged at the moment it was issued.
+    const now = payload.iat;
+    const result = await verifyWithAttestation(fixture.id_token,
+      { audience: fixture.aud, nonce: fixture.nonce, alg: "ES256", now },
+      { now, apple: { appIds: ["Y6F7ZC3UBN.jp.co.pendako.siop.applied"], allowDevelopment: true } });
+    assert.equal(result.selfIssued.ok, true, JSON.stringify(result.selfIssued.checks));
+    assert.equal(result.attestation.fmt, "apple-appattest");
+    assert.equal(result.attestation.ok, true, JSON.stringify(result.attestation.checks, null, 1));
+  });
+
+  it("is rejected for another app, and in production mode", { skip: !existsSync(APPLE_DEVICE) && "fixture not present" }, async () => {
+    const fixture = JSON.parse(readFileSync(APPLE_DEVICE, "utf8"));
+    const payload = JSON.parse(new TextDecoder().decode(base64Decode(fixture.id_token.split(".")[1])));
+    const now = payload.iat;
+    const siop = { audience: fixture.aud, nonce: fixture.nonce, alg: "ES256", now };
+    const otherApp = await verifyWithAttestation(fixture.id_token, siop, { now, apple: { appIds: ["Y6F7ZC3UBN.jp.co.pendako.siop"], allowDevelopment: true } });
+    assertFails(otherApp.attestation, "app", "response");
+    const production = await verifyWithAttestation(fixture.id_token, siop, { now, apple: { appIds: ["Y6F7ZC3UBN.jp.co.pendako.siop.applied"] } });
+    assertFails(production.attestation, "device");
+  });
+});

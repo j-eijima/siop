@@ -32,6 +32,21 @@ OpenID4VP との比較は[トップの README](../README.ja.md#siopv2openid4vp-�
 
 認証の流れは [ios/auth-sequence.png](ios/auth-sequence.png) に図にしてある。
 
+## どこで何を確かめたか
+
+実装例の価値は、実際に動かした範囲までしか無い。現状は次のとおり。
+
+| 部分 | シミュレータ・エミュレータ | 実機 |
+|---|---|---|
+| iOS の Attested SIOP(App Attest) | ユニットテスト。App Attest 自体はシミュレータに無い | **確認済み**。iPad Pro 11 インチ、iOS 26.7.3 で、本物の attestation と assertion が検証器のすべての項目を通った([フィクスチャ](rp/test/fixtures/apple-appattest-device.json)) |
+| Android の Attested SIOP(Key Attestation) | **確認済み**。API 36 のエミュレータ。チェーンは想定どおり Google のテスト用ルートで終わる | 未確認。Google のアテステーションのルートまでつながるチェーンはまだ取っていない |
+| App Clip としての RP | ビルドのみ | 未確認。応答が届くか、fragment が残るか |
+| 検証器 | 全項目。上の 2 つの実物のフィクスチャを含む | — |
+
+実機のフィクスチャにある Apple の証明書の有効期限は 3 日だった。iOS アプリは保存した attestation の期限の
+1 日前に App Attest の鍵を作り直すので、毎日使う識別子はおよそ 2 日ごとに証明し直すことになる。Apple は
+attestation の回数を絞ることがあるので、利用者が増えたときはこの頻度に注意が要る。
+
 ## Attested SIOP: 応答したアプリのアテステーション
 
 `openid:` は、登録したどのアプリでも開ける。リクエストの行き先を OS に保証させる代わりに、
