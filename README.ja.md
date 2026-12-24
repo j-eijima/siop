@@ -25,7 +25,9 @@ Self-Issued OpenID Provider (SIOP) は、認証サーバを置かずに端末自
 **Applied example**(応用の実装例)は Pure の上に OS 固有の保証を足し、具体的な課題を解く。
 インストール不要の入口としての App Clip や、OS がどのアプリにも予約しない `openid:` スキームに
 送ったリクエストへ、どのアプリが応答したかを RP が確かめるための App Attest・Key Attestation がそれに
-当たる。`applied/` に置き、どの OpenID 仕様にも含まれない。ここで線を引いた理由は
+当たる。`applied/` に置き、どの OpenID 仕様にも含まれない。このアテステーションの方式を
+**Attested SIOP** と呼ぶ。純粋な Self-Issued ID Token に、どのアプリが応答したかを証明するクレームを
+1 つ足したもの。ここで線を引いた理由は
 [0016](docs/decisions/0016-pure-and-applied-examples.md) にある。
 
 ## SIOPv2・OpenID4VP との関係
@@ -41,7 +43,7 @@ Self-Issued OpenID Provider (SIOP) は、認証サーバを置かずに端末自
 | 第三者が保証する値 | ID Token の中の Aggregated Claims(Core 5.6.2) | Aggregated Claims または Distributed Claims(Core 5.6.2)、または OpenID4VP([1.2 節](https://openid.net/specs/openid-connect-self-issued-v2-1_0.html#section-1.2)) | プロトコルの目的そのもの |
 | 選択的開示 | 無し | 無し | 有り(SD-JWT VC、mdoc) |
 | ウォレットの呼び出し | `openid:`。どのアプリが開くかを OS は保証しない | `openid:`、またはディスカバリーで見つけたウォレット自身の https URL | 同じ選択肢か、ブラウザの Digital Credentials API |
-| 同じ端末で別のアプリが応答する | 応答したアプリのアテステーションで補う。Applied の例([0018](docs/decisions/0018-request-leg-covered-by-attestation.md)) | ウォレットが https のエンドポイントを持つことで補う。代わりにディスカバリーが要る | Digital Credentials API ならブラウザがウォレットを選ぶ |
+| 同じ端末で別のアプリが応答する | Attested SIOP(応答したアプリのアテステーション)で補う。Applied の例([0018](docs/decisions/0018-request-leg-covered-by-attestation.md)) | ウォレットが https のエンドポイントを持つことで補う。代わりにディスカバリーが要る | Digital Credentials API ならブラウザがウォレットを選ぶ |
 | 別の端末へのリレー | プロトコルでは防げない | プロトコルでは防げない | Digital Credentials API が応答を呼び出し元の origin に結び付ける |
 
 **SIOPv2 と比べると**、このプロジェクトは Core 7章のメッセージを変えない。SIOPv2 はもっと広い設計で、

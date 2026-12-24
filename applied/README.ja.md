@@ -7,7 +7,7 @@ Pure の実装例の上に、OS 固有の保証を足した実装例。どの Op
 
 ## Core 7章との違い
 
-| | Core 7章 | Pure の実装例 | Applied の実装例 |
+| | Core 7章 | Pure の実装例 | Attested SIOP |
 |---|---|---|---|
 | リクエスト | `openid:` へ | 同じ | 同じ |
 | 署名方式 | 既定は RS256、ES256 も可 | リクエストの `registration` が求めたときだけ ES256([0017](../docs/decisions/0017-es256-on-request.md)) | 同じ |
@@ -32,7 +32,7 @@ OpenID4VP との比較は[トップの README](../README.ja.md#siopv2openid4vp-�
 
 認証の流れは [ios/auth-sequence.png](ios/auth-sequence.png) に図にしてある。
 
-## 応答したアプリのアテステーション
+## Attested SIOP: 応答したアプリのアテステーション
 
 `openid:` は、登録したどのアプリでも開ける。リクエストの行き先を OS に保証させる代わりに、
 SIOP アプリが応答の中で自分が何のアプリかを証明し、RP は受け入れないアプリからの応答を弾く

@@ -29,7 +29,9 @@ Conformance is judged on this alone.
 **Applied examples** build on the pure one and add a platform's own guarantees to solve a concrete
 problem — an App Clip as an entry that needs no install, or App Attest and Key Attestation to let the
 RP check which app answered a request sent to `openid:`, a scheme the OS does not reserve for any
-app. They live under `applied/` and are not part of any OpenID specification. Why the line is drawn
+app. They live under `applied/` and are not part of any OpenID specification. The attestation
+scheme is called **Attested SIOP**: a pure self-issued ID Token plus one claim proving which app
+answered. Why the line is drawn
 here is in [0016](docs/decisions/0016-pure-and-applied-examples.md).
 
 ## How this relates to SIOPv2 and OpenID4VP
@@ -45,7 +47,7 @@ proves and in what they ask of the platform.
 | Values a third party vouches for | Aggregated Claims inside the ID Token (Core 5.6.2) | Aggregated or Distributed Claims (Core 5.6.2), or OpenID4VP ([Section 1.2](https://openid.net/specs/openid-connect-self-issued-v2-1_0.html#section-1.2)) | The point of the protocol |
 | Selective disclosure | No | No | Yes (SD-JWT VC, mdoc) |
 | Reaching the wallet | `openid:`; the OS does not guarantee which app opens it | `openid:` or a wallet's own https URL, found by discovery | Same choices, or the browser's Digital Credentials API |
-| Same device, wrong app answers | Covered by attestation of the app that answered, as an applied example ([0018](docs/decisions/0018-request-leg-covered-by-attestation.md)) | Covered by a claimed https endpoint, at the cost of discovery | The Digital Credentials API lets the browser pick the wallet |
+| Same device, wrong app answers | Covered by Attested SIOP, attestation of the app that answered, as an applied example ([0018](docs/decisions/0018-request-leg-covered-by-attestation.md)) | Covered by a claimed https endpoint, at the cost of discovery | The Digital Credentials API lets the browser pick the wallet |
 | Cross-device relay | Not covered by the protocol | Not covered by the protocol | The Digital Credentials API binds the response to the requesting origin |
 
 **Against SIOPv2**, this project keeps Core Section 7's messages unchanged. SIOPv2 is a broader

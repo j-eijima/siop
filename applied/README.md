@@ -8,7 +8,7 @@ this is part of any OpenID specification, and conformance never depends on it
 
 ## Differences from Core Section 7
 
-| | Core Section 7 | Pure example | Applied examples |
+| | Core Section 7 | Pure example | Attested SIOP |
 |---|---|---|---|
 | Request | to `openid:` | the same | the same |
 | Signing algorithm | RS256 by default, ES256 allowed | ES256 only when the request's `registration` asks for it ([0017](../docs/decisions/0017-es256-on-request.md)) | the same |
@@ -33,7 +33,7 @@ compares with SIOPv2 and OpenID4VP is in the [top-level README](../README.md#how
 
 The sequence of an authentication is drawn in [ios/auth-sequence.png](ios/auth-sequence.png).
 
-## Attestation of the app that answered
+## Attested SIOP: attestation of the app that answered
 
 `openid:` can be opened by any app that registers it. Instead of making the OS route the request,
 the SIOP app proves in its response which app it is, and the RP rejects a response from an app it
